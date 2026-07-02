@@ -51,6 +51,9 @@ export const metadata: Metadata = {
   },
   twitter: { card: 'summary_large_image' },
   robots: { index: true, follow: true },
+  // Google AdSense site verification — renders
+  // <meta name="google-adsense-account" content="ca-pub-4831931651277615">.
+  other: { 'google-adsense-account': 'ca-pub-4831931651277615' },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

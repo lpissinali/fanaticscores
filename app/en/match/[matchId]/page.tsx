@@ -1,7 +1,8 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
+import { headers } from 'next/headers';
 import { fetchMatchDetail, fetchRelatedFixtures } from '@/lib/serverApi/matchDetails';
-import type { MatchDetailData, MatchEvent, PenaltyKick, StandingRow, RelatedFixture } from '@/lib/serverApi/matchDetails';
+import type { MatchDetailData, MatchEvent, MatchStats, PenaltyKick, StandingRow, RelatedFixture } from '@/lib/serverApi/matchDetails';
 import Sidebar from '@/src/components/layout/Sidebar/Sidebar';
 import Footer from '@/src/components/layout/Footer/Footer';
 import RailPromo from '@/src/components/shared/RailPromo/RailPromo';
@@ -14,9 +15,18 @@ import Link from 'next/link';
 
 interface Props { params: Promise<{ matchId: string }> }
 
+// Known crawler user-agents. For these we serve the page WITHOUT the h2h/stats
+// enrichment (not indexable content) so each crawled match page spends fewer
+// api-football calls — the crawler walking the match graph is the main quota
+// spender, and the sitemap now exposes far more match pages.
+async function isCrawler(): Promise<boolean> {
+  const ua = (await headers()).get('user-agent') ?? '';
+  return /bot|crawl|spider|slurp|bingpreview|facebookexternalhit|slackbot|whatsapp|telegrambot|discordbot|embedly|pinterest/i.test(ua);
+}
+
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { matchId } = await params;
-  const data = await fetchMatchDetail(matchId);
+  const data = await fetchMatchDetail(matchId, { lite: await isCrawler() });
   if (!data) return { title: 'Match' };
   const score = data.home.score !== null && data.away.score !== null ? `${data.home.score}–${data.away.score}` : 'vs';
   const title = `${data.home.name} ${score} ${data.away.name} — ${data.competition}`;
@@ -211,6 +221,50 @@ function EventsSection({ events, shootout, penalty }: { events: MatchEvent[]; sh
   );
 }
 
+function StatsSection({ stats }: { stats: MatchStats | null }) {
+  if (!stats) return null;
+  const rows: { label: string; h: number; a: number; xg?: boolean; pct?: boolean }[] = [
+    { label: 'Possession',       h: stats.possession[0],    a: stats.possession[1],    pct: true },
+    { label: 'Shots',            h: stats.shots[0],         a: stats.shots[1] },
+    { label: 'Shots on Target',  h: stats.shotsOnTarget[0], a: stats.shotsOnTarget[1] },
+    { label: 'Expected Goals',   h: stats.xG[0],            a: stats.xG[1],            xg: true },
+    { label: 'Corners',          h: stats.corners[0],       a: stats.corners[1] },
+    { label: 'Fouls',            h: stats.fouls[0],         a: stats.fouls[1] },
+  ];
+  // Only rows that actually have data (drops e.g. xG / corners when the comp
+  // doesn't provide them, which api-football commonly omits for smaller comps).
+  const shown = rows.filter(r => r.h > 0 || r.a > 0);
+  if (shown.length === 0) return null;
+
+  const fmt = (r: { h: number; a: number; xg?: boolean; pct?: boolean }, v: number) =>
+    (r.xg ? v.toFixed(2) : String(v)) + (r.pct ? '%' : '');
+
+  return (
+    <div className={styles.section}>
+      <h2 className={styles.sectionTitle}>Match Stats</h2>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+        {shown.map((r, i) => {
+          const total = r.h + r.a;
+          const hPct = total > 0 ? (r.h / total) * 100 : 50;
+          return (
+            <div key={i}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr auto 1fr', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+                <span style={{ textAlign: 'left', fontFamily: 'JetBrains Mono, monospace', fontWeight: 800, fontSize: 14, color: 'var(--text)' }}>{fmt(r, r.h)}</span>
+                <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--text-faint)', whiteSpace: 'nowrap' }}>{r.label}</span>
+                <span style={{ textAlign: 'right', fontFamily: 'JetBrains Mono, monospace', fontWeight: 800, fontSize: 14, color: 'var(--text)' }}>{fmt(r, r.a)}</span>
+              </div>
+              <div style={{ display: 'flex', height: 6, borderRadius: 999, overflow: 'hidden', background: 'var(--border)' }}>
+                <div style={{ width: `${hPct}%`, background: 'var(--orange)' }} />
+                <div style={{ width: `${100 - hPct}%`, background: 'var(--text-faint)' }} />
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 function StandingsSection({ rows, homeId, awayId, compName }: { rows: StandingRow[]; homeId: string; awayId: string; compName: string }) {
   if (rows.length === 0) return null;
   return (
@@ -387,7 +441,7 @@ function InfoCard({ d }: { d: MatchDetailData }) {
 
 export default async function MatchPage({ params }: Props) {
   const { matchId } = await params;
-  const data = await fetchMatchDetail(matchId);
+  const data = await fetchMatchDetail(matchId, { lite: await isCrawler() });
   if (!data) notFound();
   const d = data as MatchDetailData;
   const matchTitle = `${d.home.short || d.home.name} vs ${d.away.short || d.away.name}`;
@@ -517,6 +571,7 @@ export default async function MatchPage({ params }: Props) {
           <main className={styles.main}>
             <ScoreHeader d={d} matchId={matchId} />
             <EventsSection events={d.events} shootout={d.shootout} penalty={d.penalty} />
+            <StatsSection stats={d.stats} />
             <H2HSection d={d} />
             <StandingsSection rows={d.standings} homeId={d.home.id} awayId={d.away.id} compName={d.competition} />
             <Footer />
@@ -542,6 +597,7 @@ export default async function MatchPage({ params }: Props) {
           <div className="scroll" style={{ padding: '16px 16px 40px' }}>
             <MobMatchCard d={d} matchId={matchId} />
             <EventsSection events={d.events} shootout={d.shootout} penalty={d.penalty} />
+            <StatsSection stats={d.stats} />
             <H2HSection d={d} />
             <StandingsSection rows={d.standings} homeId={d.home.id} awayId={d.away.id} compName={d.competition} />
             <InfoCard d={d} />

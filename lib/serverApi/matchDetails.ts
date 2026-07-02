@@ -419,7 +419,7 @@ export async function fetchRelatedFixtures(
 
 // ── Public entry point ────────────────────────────────────────────────────────
 
-export async function fetchMatchDetail(matchId: string): Promise<MatchDetailData | null> {
+export async function fetchMatchDetail(matchId: string, opts?: { lite?: boolean }): Promise<MatchDetailData | null> {
   // Behavioral rate limit: deny enumeration scrapers before spending any
   // api-football quota. Over-limit looks identical to "match not found" (→ 404).
   if (await isRateLimited()) return null;
@@ -434,7 +434,7 @@ export async function fetchMatchDetail(matchId: string): Promise<MatchDetailData
   const homeId = String(f.teams.home.id);
   const awayId = String(f.teams.away.id);
   const isLive = isLiveStatus(f.fixture.status.short);
-  const isFinished = FINISHED_SHORTS.has(f.fixture.status.short);
+  const lite = opts?.lite ?? false;
 
   // Match in/near its window → the league table is actively changing; read
   // standings at the hot TTL instead of the idle hour (adaptive freshness).
@@ -442,9 +442,13 @@ export async function fetchMatchDetail(matchId: string): Promise<MatchDetailData
   const inWindow = isLive ||
     (Number.isFinite(kickMs) && Date.now() - kickMs > 0 && Date.now() - kickMs < 4 * 3_600_000);
 
+  // Per-match upstream cost — the crawler walking the match graph is the main
+  // budget spender, so bots (lite) get only fixture + standings. Real visitors
+  // additionally get stats (the Match Stats bars) and h2h — enrichment that
+  // isn't indexable content, so serving it only to humans keeps crawls cheap.
   const [stats, h2h, standings] = await Promise.all([
-    fetchStats(matchId, homeId, isLive, isFinished),
-    fetchH2H(homeId, awayId),
+    lite ? Promise.resolve(null) : fetchStats(matchId, homeId, isLive, FINISHED_SHORTS.has(f.fixture.status.short)),
+    lite ? Promise.resolve(null) : fetchH2H(homeId, awayId),
     compType === 'LEAGUE'
       ? fetchStandings(compCode, inWindow ? AF_HOT_TTL_SECONDS : undefined)
       : Promise.resolve([] as StandingRow[]),
