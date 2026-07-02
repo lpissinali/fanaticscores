@@ -1,6 +1,6 @@
 # api-football usage & caching architecture
 
-_Last updated: 2026-06-16_
+_Last updated: 2026-07-02_
 
 This document describes how FanaticScores calls **api-football** (`v3.football.api-sports.io`),
 how every call is cached, and **how often each endpoint actually hits upstream in every
@@ -72,11 +72,11 @@ budget**, because api-football bills them.
 
 | Constant | Value | Used for |
 |---|---|---|
-| `AF_STABLE_TTL_SECONDS` | **7 days** | Finished matches, team identity, H2H history, finished-match stats/events |
+| `AF_STABLE_TTL_SECONDS` | **7 days** | Finished matches, team identity, H2H history, finished-match stats/events, `/leagues?id` (league identity is static mid-season; was the 1-h default) |
 | `AF_SLOW_TTL_SECONDS` | **24 h** | Squads |
 | `AF_TEAM_FIXTURES_TTL_SECONDS` | **6 h** | Team & competition fixture lists (`next`/`last`) |
-| `AF_CACHE_TTL_SECONDS` (default) | **1 h** | Anything that doesn't pass an explicit TTL (e.g. `/leagues`) |
-| `AF_SCORERS_TTL_SECONDS` | **15 min** | Top scorers between match rounds |
+| `AF_CACHE_TTL_SECONDS` (default) | **1 h** | Anything that doesn't pass an explicit TTL |
+| `AF_SCORERS_TTL_SECONDS` | **6 h** | Top scorers between match rounds (hot path overrides to 5 min; was 15 min — an idle comp page crawled all day burned ~90 scorer calls) |
 | `AF_HOT_TTL_SECONDS` | **5 min** | Standings/scorers of a competition with a live / imminent / just-finished match |
 | `AF_LIVE_TTL_SECONDS` | **2 min** | In-progress fixture status, live stats, live-match events |
 
@@ -97,13 +97,30 @@ upstream**. Crawler re-visits of finished content are almost always warm.
 | `/en/team/[id]` | `/teams?id` + `/players/squads?team` + `/fixtures?team&last=6` + `&next=5` | **4** | 0 |
 | `/en/match/[id]` | `/fixtures?id` + `/fixtures/statistics` + `/fixtures/headtohead` + `/standings`¹ (+ related fixtures²) | **4–6** | 0 |
 | `/en/competition/[code]` — single group (PL, CL…) | `/leagues?id` + `/standings`¹ + `/fixtures next=5` + `/fixtures last=5` + `/players/topscorers` | **~5** (+up to 4 when hot) | 0–4 |
-| `/en/competition/[code]` — multi-group (WC, EURO…) | `/leagues?id` + `/standings` + one full-season `/fixtures?league&season` + **one `/fixtures/events` per finished/live match** | **~3 + N** | live matches' events only |
+| `/en/competition/[code]` — multi-group (WC, EURO…) | **materialized `compAgg/{code}` doc** (see §4b); on doc expiry only: `/leagues?id` + `/standings` + one full-season `/fixtures?league&season` + **one `/fixtures/events` per finished/live match** | **0** while doc fresh; **~3 + N** per recompute | 0 |
 | OG image (each detail page) | lightweight — see §4a | **1–2** | 0 |
 
 ¹ `fetchStandings` tries the current + two recent seasons, and **negative-caches** an empty
 result for 1 h so empty competitions don't re-loop every render (see §7).
 ² Related fixtures (`/fixtures?league&season&next=10` + `last=10`, 2 calls) only when the
 match page needs the "More in [competition]" rail.
+
+### 4b. Materialized multi-group aggregation — `compAgg.ts` (2026-07-02)
+
+Multi-group competitions (WC, EURO, CWC…) rebuild standings + scorers from the
+full season fixture list plus one `/fixtures/events` call per played match. That
+fan-out used to re-run **on every render** with no cross-instance stampede
+protection. Now the final computed `CompetitionDetailData` is stored in one
+Firestore doc per competition (**`compAgg/{code}`**):
+
+- `fetchCompetitionDetail` serves the doc while fresh → a render is **one
+  Firestore read, zero upstream calls, zero afCache reads**.
+- Freshness mirrors the adaptive windows: **2 min** when hot (live / imminent /
+  just finished — a doc written idle flips to hot automatically once its
+  recorded next kickoff is <30 min away), **1 h** idle.
+- On expiry, one request recomputes through the normal per-endpoint cached path
+  and rewrites the doc (fire-and-forget). Only multi-group comps write docs;
+  single-group comps miss the read (1 cheap Firestore get) and use the normal path.
 
 ### 4a. OpenGraph images (`opengraph-image.tsx`) — `ogData.ts`
 
@@ -160,11 +177,12 @@ Once the shared cache is warm, upstream calls per situation settle to:
 - **Scheduled / pre-kickoff match**: 1-h window; inside the kickoff window (−30 min to +4 h)
   it's treated as live and flips to the 2-min cadence even before api-football marks it live.
 - **Team page**: identity 7 days, squad 24 h, fixture lists 6 h.
-- **Idle competition (single group)**: `/leagues` + standings + fixtures at 1 h, scorers
-  15 min. An empty competition (no current table) → **negative-cached for 1 h**, so 0 calls.
+- **Idle competition (single group)**: `/leagues` at 7 days, standings + fixtures at 1 h,
+  scorers 6 h. An empty competition (no current table) → **negative-cached for 1 h**, so 0 calls.
 - **Hot competition (single group)**: fixtures + standings re-read at 5 min, scorers 5 min.
-- **Hot multi-group (WC/EURO)**: season list every 2 min, standings every 5 min, each
-  finished match's events cached 7 days (so paid once), each live match's events every 2 min.
+- **Hot multi-group (WC/EURO)**: renders serve the `compAgg/{code}` doc (0 upstream);
+  the fleet recomputes at most every 2 min — season list at live TTL, standings 5 min,
+  each finished match's events cached 7 days (paid once), live matches' events 2 min.
 - **Date / today pages**: always **0 upstream** (Firestore matchday doc).
 - **OG images**: 1–2 cheap calls, shared with the page's cache.
 
@@ -177,12 +195,19 @@ Once the shared cache is warm, upstream calls per situation settle to:
 | `afCache` | `sharedCache.ts` | Fleet-wide api-football response cache |
 | `afDaily/{date}` | `dailyBudget.ts` | Daily upstream-call counter (reset here to clear a 404 lockout) |
 | `rateLimits` | `rateLimit.ts` | Per-IP/hour request counters (TTL-expirable) |
-| `matchdays/{date}` | scheduler (`functions/`) | Pre-rendered fixtures + AI brief for date/today pages |
+| `matchdays/{date}` | scheduler (`functions/`) | Pre-rendered fixtures + AI brief for date/today pages (+ `indexNowPinged` match-id list) |
+| `compAgg/{code}` | `compAgg.ts` (web tier) | Materialized multi-group competition aggregation (§4b) |
 
 ---
 
 ## 9. Changelog of quota optimizations
 
+- **2026-07-02** — idle scorers TTL 15 min → **6 h** (`AF_SCORERS_TTL_SECONDS`; hot path
+  still 5 min); `/leagues?id` reads at the 7-day stable window (`competitionDetails.ts`,
+  `ogData.ts`); **materialized multi-group aggregation** in `compAgg/{code}` Firestore docs
+  (§4b) — WC/EURO renders become one Firestore read, closing the cross-instance stampede
+  gap from §10. Also (SEO, no quota impact): slugged match/team URLs with 308s from bare
+  ids, IndexNow pings from the scheduler, thin-page `noindex` + sitemap date filtering.
 - **2026-06-16** — single-flight dedup in `fetchAF` (`config.ts`); standings season-loop
   capped 7→3 seasons + 1-h negative cache for empty tables (`competitionDetails.ts`,
   `matchDetails.ts`); lightweight OG fetchers (`ogData.ts`) so OG images stop re-running the
@@ -198,19 +223,19 @@ Once the shared cache is warm, upstream calls per situation settle to:
 
 ## 10. Known gaps & future levers
 
-- **Multi-group competition page has no cross-instance stampede protection.** Single-flight
-  only dedupes within one instance. The robust fix is to **precompute the WC/EURO
-  aggregation in the scheduler** and write it to a Firestore doc (like matchdays), so the
-  page reads one doc instead of fanning out to N event endpoints.
+- ~~Multi-group competition page has no cross-instance stampede protection.~~
+  **Fixed 2026-07-02** via the materialized `compAgg/{code}` doc (§4b) — implemented in the
+  web tier (compute-on-expiry + Firestore doc) rather than the scheduler, to avoid porting
+  the aggregation logic into `functions/`.
 - **Negative caches and single-flight are per-instance, in-memory** — they reset on cold
   start. Fail-safe (a cold instance just does the work once), but not fleet-wide.
 - **"Discovered – currently not indexed" pages** (~39: `/en/competition/AFCN`, some date
-  pages) render thin/empty when a competition is off-season. **Partly addressed (2026-06-16):**
-  evergreen `LEAGUE_BLURBS` were added in `app/en/competition/[compCode]/page.tsx` for every
-  sitemap competition that lacked one (AFCN, UNL, CSUD, DED, PPL, SPL, JPL, TSL, MX), so each
-  page now carries unique descriptive prose even with no live data. Still open (deferred):
-  conditionally `noindex` a competition/date page that has zero data *and* no blurb, and only
-  listing date pages in the sitemap that actually had matches.
+  pages) render thin/empty when a competition is off-season. **2026-06-16:** evergreen
+  `LEAGUE_BLURBS` added in `app/en/competition/[compCode]/page.tsx` for every sitemap
+  competition that lacked one. **2026-07-02:** the deferred half is done too — a competition
+  page with zero data *and* no blurb now emits `noindex,follow`; past date pages with no
+  matches emit `noindex,follow`; and the sitemap only lists date pages whose matchday doc
+  actually has fixtures.
 - **If the daily count still exceeds 6,800** after these changes, `DAILY_LIMIT` can be
   raised toward **7,200** (leave ≥300 headroom for scheduler + PitaCopa under the 7,500 hard
   cap).

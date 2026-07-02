@@ -6,8 +6,9 @@
 
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { defineSecret } from 'firebase-functions/params';
-import { afApiKey, fetchMatchday, type MatchdayDoc } from './apiFootballFetch';
+import { afApiKey, fetchMatchday, type MatchdayDoc, type MatchData } from './apiFootballFetch';
 import { generateAiBrief } from './aiBrief';
+import { pingIndexNow, matchUrl } from './indexNow';
 import { getDb } from './adminInit';
 
 function briefIsInvalid(doc: MatchdayDoc): boolean {
@@ -81,7 +82,31 @@ export const scheduledMatchFetch = onSchedule(
       aiBriefStateHash:   briefResult.stateHash ?? '',
     };
 
+    // ── IndexNow: submit newly finished matches (Bing/Yandex/Seznam/Naver) ──
+    // A match page's content is final at FT — that's when it's worth telling
+    // the participating engines about it. Track what's been pinged per date so
+    // each match is submitted exactly once. Fire-and-forget after the doc write.
+    const FINISHED = new Set(['FT', 'AET', 'PEN']);
+    const prevPinged = existingData?.indexNowPinged ?? [];
+    const newlyFinished: MatchData[] = docToWrite.competitions
+      .flatMap(c => c.matches)
+      .filter(m => FINISHED.has(m.status) && !prevPinged.includes(m.id));
+    docToWrite = {
+      ...docToWrite,
+      indexNowPinged: [...prevPinged, ...newlyFinished.map(m => m.id)],
+    };
+
     await ref.set(docToWrite);
     console.log('[scheduledFetch] wrote ' + today + ' hasLive=' + docToWrite.hasLive + ' comps=' + docToWrite.competitions.length + ' brief=' + !!briefResult.brief);
+
+    if (newlyFinished.length > 0) {
+      const urls = [
+        ...newlyFinished.map(m => matchUrl(m, today)),
+        // The date page's content changed too (new results on it).
+        `https://www.fanaticscores.com/en/${today}`,
+        'https://www.fanaticscores.com/en/today',
+      ];
+      await pingIndexNow(urls); // never throws
+    }
   }
 );

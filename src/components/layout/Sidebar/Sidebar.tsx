@@ -8,6 +8,7 @@ import Icon from '../../shared/Icon/Icon';
 import Crest from '../../shared/Crest/Crest';
 import ScheduleModal from '../../shared/ScheduleModal/ScheduleModal';
 import { useAllFollowed } from '../../../lib/useFollowing';
+import { teamPath } from '@/lib/slugs';
 import type { SupportedLocale } from '../../../i18n';
 
 interface NavItem {
@@ -126,8 +127,8 @@ export default function Sidebar({ locale, onScheduleClick, liveCount, activeFilt
               team.id ? (
                 <Link
                   key={team.name}
-                  href={`/${locale}/team/${team.id}`}
-                  className={[styles.followRow, pathname.startsWith(`/${locale}/team/${team.id}`) ? styles.followRowActive : ''].filter(Boolean).join(' ')}
+                  href={teamPath(team.id, team.name)}
+                  className={[styles.followRow, pathname === teamPath(team.id, team.name) ? styles.followRowActive : ''].filter(Boolean).join(' ')}
                 >
                   <Crest team={team} size="md" />
                   <span className={styles.followName}>{team.name}</span>

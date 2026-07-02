@@ -3,6 +3,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import Icon from '../Icon/Icon';
 import styles from './SearchModal.module.css';
+import { teamPath } from '@/lib/slugs';
 
 interface TeamResult {
   id: string;
@@ -156,7 +157,7 @@ export default function SearchModal({ onClose, locale }: SearchModalProps) {
                 <button
                   key={team.id}
                   className={styles.row}
-                  onClick={() => { router.push(`/${locale}/team/${team.id}`); onClose(); }}
+                  onClick={() => { router.push(teamPath(team.id, team.name)); onClose(); }}
                 >
                   {team.crest
                     ? <img src={team.crest} alt={team.name} width={24} height={24} style={{ objectFit: 'contain', flexShrink: 0 }} />

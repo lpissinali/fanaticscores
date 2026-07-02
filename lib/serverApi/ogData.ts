@@ -155,7 +155,8 @@ export async function fetchCompetitionOG(code: string): Promise<CompetitionOG | 
   if (await isRateLimited()) return null;
   if (await isDailyBudgetExhausted()) return null;
   try {
-    const res = await fetchAF(`/leagues?id=${leagueId}`);
+    // League identity is static mid-season — 7-day window, same as the page.
+    const res = await fetchAF(`/leagues?id=${leagueId}`, AF_STABLE_TTL_SECONDS);
     if (!res.ok) return null;
     const json = await res.json() as { response: AFLeagueLite[]; errors: unknown };
     if (hasBodyErrors(json.errors)) return null;

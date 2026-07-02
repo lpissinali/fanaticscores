@@ -17,6 +17,7 @@ import LocalKickoff from '@/src/components/shared/LocalKickoff/LocalKickoff';
 import LiveRefresh from '@/src/components/shared/LiveRefresh/LiveRefresh';
 import styles from '@/src/views/competition/CompetitionPage.module.css';
 import Link from 'next/link';
+import { matchPath, teamPath } from '@/lib/slugs';
 
 interface Props { params: Promise<{ compCode: string }> }
 
@@ -29,12 +30,25 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const title = `${data.info.name} Scores, Results & Standings`;
   const description = `Live standings, upcoming fixtures and top scorers for ${data.info.name} ${data.info.season?.startDate?.slice(0,4) ?? ''}.`;
   const url = `/en/competition/${compCode}`;
+
+  // Thin-page guard: an off-season competition with no standings, no fixtures,
+  // no scorers AND no evergreen blurb renders an empty shell — indexing it
+  // drags down sitewide index quality ("Crawled – currently not indexed").
+  // noindex it until it has either data or a blurb; the page itself stays up.
+  const hasData =
+    data.standingGroups.length > 0 ||
+    data.upcomingFixtures.length > 0 ||
+    data.recentResults.length > 0 ||
+    data.scorers.length > 0;
+  const isThin = !hasData && !LEAGUE_BLURBS[compCode];
+
   return {
     title,
     description,
     alternates: { canonical: url },
     openGraph: { title, description, url },
     twitter:   { title, description },
+    ...(isThin ? { robots: { index: false, follow: true } } : {}),
   };
 }
 
@@ -125,7 +139,7 @@ function StandingRows({ rows }: { rows: CompStandingGroup['rows'] }) {
         <span className={styles.colPts}>Pts</span>
       </div>
       {rows.map(r => (
-        <Link key={r.teamId} href={`/en/team/${r.teamId}`} className={styles.tableRow} style={{ textDecoration: 'none' }}>
+        <Link key={r.teamId} href={teamPath(r.teamId, r.teamName)} className={styles.tableRow} style={{ textDecoration: 'none' }}>
           <span className={styles.colPos}>{r.position}</span>
           <span className={styles.colTeam}>
             <img src={r.teamCrest} alt={r.teamName} width={16} height={16} style={{ objectFit: 'contain', flexShrink: 0 }} />
@@ -194,7 +208,7 @@ function TableLeadersCard({ groups: allGroups }: { groups: CompStandingGroup[] }
       <div className={styles.railCardTitle}>{title}</div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
         {entries.map(({ label, row }) => (
-          <Link key={row.teamId} href={`/en/team/${row.teamId}`}
+          <Link key={row.teamId} href={teamPath(row.teamId, row.teamName)}
             style={{ display: 'flex', alignItems: 'center', gap: 8, textDecoration: 'none', padding: '4px 0', borderBottom: '1px solid var(--border)' }}>
             <span style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-faint)', minWidth: 16, fontFamily: 'var(--font-jetbrains-mono), monospace' }}>
               {isGrouped ? label.replace('Group ', '') : label}
@@ -305,7 +319,7 @@ function FixtureSection({ title, fixtures }: { title: string; fixtures: CompFixt
           const winStyle = (won: boolean, lost: boolean) => ({ opacity: lost ? 0.5 : 1, fontWeight: won ? 800 : undefined } as const);
           const penText = isPen && f.penalty ? `${f.penalty.home ?? 0}–${f.penalty.away ?? 0}` : null;
           return (
-            <Link key={f.id} href={`/en/match/${f.id}`} className={styles.fixtureRow} style={{ textDecoration: 'none' }}>
+            <Link key={f.id} href={matchPath(f.id, f.homeTeam.name, f.awayTeam.name, f.utcDate)} className={styles.fixtureRow} style={{ textDecoration: 'none' }}>
               <div className={styles.dateCell}>
                 {isFinished ? (
                   <span className={styles.dateText}>{finishedLabel}</span>

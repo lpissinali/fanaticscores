@@ -1,5 +1,6 @@
 import { ImageResponse } from 'next/og';
 import { fetchMatchOG } from '@/lib/serverApi/ogData';
+import { extractIdFromSlug } from '@/lib/slugs';
 
 export const runtime = 'nodejs';
 export const size = { width: 1200, height: 630 };
@@ -8,8 +9,9 @@ export const contentType = 'image/png';
 interface Props { params: Promise<{ matchId: string }> }
 
 export default async function MatchOGImage({ params }: Props) {
-  const { matchId } = await params;
-  const d = await fetchMatchOG(matchId);
+  const { matchId: segment } = await params;
+  const matchId = extractIdFromSlug(segment);
+  const d = matchId ? await fetchMatchOG(matchId) : null;
 
   const bg      = '#0f0f13';
   const surface = '#1a1a22';

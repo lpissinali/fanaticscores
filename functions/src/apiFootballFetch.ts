@@ -114,6 +114,8 @@ export interface MatchdayDoc {
   aiBrief:            string | null;
   aiBriefGeneratedAt: number;
   aiBriefStateHash?:  string;   // hash of live/FT state — skips API call when unchanged
+  /** Match ids already submitted to IndexNow for this date (see indexNow.ts). */
+  indexNowPinged?:    string[];
 }
 
 export interface CompetitionData {

@@ -5,9 +5,10 @@
  */
 
 import type { Metadata } from 'next';
-import { notFound } from 'next/navigation';
+import { notFound, permanentRedirect } from 'next/navigation';
 import Link from 'next/link';
 import { fetchTeamDetail } from '@/lib/serverApi/teamDetails';
+import { matchPath, teamPath, extractIdFromSlug, safeDecode } from '@/lib/slugs';
 import type { TeamDetailData, TeamInfo, TeamPlayer, TeamMatch } from '@/lib/serverApi/teamDetails';
 import Sidebar from '@/src/components/layout/Sidebar/Sidebar';
 import Footer from '@/src/components/layout/Footer/Footer';
@@ -23,15 +24,19 @@ interface Props { params: Promise<{ teamId: string }> }
 // ── Metadata ──────────────────────────────────────────────────────────────────
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  const { teamId } = await params;
+  const { teamId: segment } = await params;
+  const teamId = extractIdFromSlug(segment);
+  if (!teamId) return { title: 'Team' };
   const data = await fetchTeamDetail(teamId);
   if (!data) return { title: 'Team' };
   const title = `${data.info.name} — Results & Squad`;
   const desc  = `Fixtures, results and squad for ${data.info.name}${data.info.venue ? `, based at ${data.info.venue}` : ''}.`;
+  // Canonical is always the slugged form, whatever segment was requested.
+  const url = teamPath(teamId, data.info.name);
   return {
     title, description: desc,
-    alternates: { canonical: `/en/team/${teamId}` },
-    openGraph: { title, description: desc, url: `/en/team/${teamId}` },
+    alternates: { canonical: url },
+    openGraph: { title, description: desc, url },
     twitter: { title, description: desc },
   };
 }
@@ -94,7 +99,7 @@ function MatchRowItem({ m, teamId }: { m: TeamMatch; teamId: string }) {
   }
 
   return (
-    <Link href={`/en/match/${m.id}`} className={styles.matchRow}>
+    <Link href={matchPath(m.id, m.homeTeam.name, m.awayTeam.name, m.utcDate)} className={styles.matchRow}>
       <div className={styles.matchDateCell}>
         <span className={styles.matchDate}><LocalKickoff iso={m.utcDate} mode="date" /></span>
         {isScheduled && <span className={styles.matchTime}><LocalKickoff iso={m.utcDate} /></span>}
@@ -241,12 +246,21 @@ function Rail({ data, teamId }: { data: TeamDetailData; teamId: string }) {
 // ── Page ──────────────────────────────────────────────────────────────────────
 
 export default async function TeamPage({ params }: Props) {
-  const { teamId } = await params;
+  const { teamId: segment } = await params;
+  const teamId = extractIdFromSlug(segment);
+  if (!teamId) notFound();
   const data = await fetchTeamDetail(teamId);
   if (!data) notFound();
   const d = data as TeamDetailData;
 
-  const teamUrl = `https://www.fanaticscores.com/en/team/${teamId}`;
+  // 308 any non-canonical segment (legacy bare id, stale/renamed slug) to the
+  // slugged URL so Google consolidates signals on one form.
+  const canonicalPath = teamPath(teamId, d.info.name);
+  if (safeDecode(segment) !== canonicalPath.split('/').pop()) {
+    permanentRedirect(canonicalPath);
+  }
+
+  const teamUrl = `https://www.fanaticscores.com${canonicalPath}`;
 
   const jsonLd = {
     '@context': 'https://schema.org',

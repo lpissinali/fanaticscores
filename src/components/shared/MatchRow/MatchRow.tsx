@@ -5,6 +5,7 @@ import styles from './MatchRow.module.css';
 import Icon from '../Icon/Icon';
 import Crest from '../Crest/Crest';
 import { useFollowing } from '../../../lib/useFollowing';
+import { teamPath } from '@/lib/slugs';
 import type { Match, TeamInfo } from '../../../lib/types';
 
 // -- Follow star -------------------------------------------------------------
@@ -64,7 +65,7 @@ function TeamName({ team, muted, winner, locale }: { team: TeamInfo; muted: bool
   if (team.id) {
     return (
       <Link
-        href={`/${locale}/team/${team.id}`}
+        href={teamPath(team.id, team.name)}
         className={`${cls} ${styles.teamLink}`}
         onClick={e => e.stopPropagation()}
       >

@@ -44,6 +44,8 @@ export interface Match {
   venue?: string;
   aggregate?: string;
   kickoff?: string;
+  /** Raw ISO kickoff (when available) — used to build slugged match URLs. */
+  kickoffIso?: string;
   featured?: boolean;
   /** Winning side for a decided knockout tie (esp. settled on penalties). */
   winner?: 'home' | 'away' | null;

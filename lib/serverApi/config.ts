@@ -34,12 +34,13 @@ export const AF_TEAM_FIXTURES_TTL_SECONDS = 6 * 3600; // a team's recent/upcomin
 export const AF_HOT_TTL_SECONDS = 300;
 
 /**
- * Default TTL for top-scorers endpoints between match days. Goals scored
- * change after every match, but api-football updates the table with a delay,
- * so polling more than every 30 minutes between rounds isn't useful. During
- * an active match window the hot path overrides this with AF_HOT_TTL_SECONDS.
+ * Default TTL for top-scorers endpoints between match days. Scorer tables
+ * only change when matches finish, and the hot path already overrides this
+ * with AF_HOT_TTL_SECONDS (5 min) during a competition's live/kickoff window
+ * — so between rounds a 6-hour window is plenty. (Was 15 min, which let an
+ * idle competition page being crawled all day burn ~90 scorer calls/day.)
  */
-export const AF_SCORERS_TTL_SECONDS = 900; // 15-min default; hot path overrides to 5 min
+export const AF_SCORERS_TTL_SECONDS = 6 * 3600; // idle default; hot path overrides to 5 min
 
 /**
  * Short TTL for endpoints backing in-progress matches (fixture status, live

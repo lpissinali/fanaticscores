@@ -1,5 +1,6 @@
 import { ImageResponse } from 'next/og';
 import { fetchTeamOG } from '@/lib/serverApi/ogData';
+import { extractIdFromSlug } from '@/lib/slugs';
 
 export const runtime = 'nodejs';
 export const size = { width: 1200, height: 630 };
@@ -8,8 +9,9 @@ export const contentType = 'image/png';
 interface Props { params: Promise<{ teamId: string }> }
 
 export default async function TeamOGImage({ params }: Props) {
-  const { teamId } = await params;
-  const data = await fetchTeamOG(teamId);
+  const { teamId: segment } = await params;
+  const teamId = extractIdFromSlug(segment);
+  const data = teamId ? await fetchTeamOG(teamId) : null;
 
   const bg      = '#0f0f13';
   const surface = '#1a1a22';

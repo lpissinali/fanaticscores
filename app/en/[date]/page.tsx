@@ -19,12 +19,25 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     : parsed.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
   const title = `Football Scores — ${label}`;
   const description = `Football scores and results for ${label}. Live match updates across Premier League, La Liga, Serie A and more.`;
+
+  // Thin-page guard: a PAST date with no matchday doc (or zero matches)
+  // renders an empty shell — noindex it so it can't dilute index quality.
+  // Today/future dates are left indexable: their content is still coming.
+  // (The doc read is a single Firestore get, deduped by the 60s revalidate.)
+  let isThinPast = false;
+  if (DATE_RE.test(date) && date < new Date().toISOString().slice(0, 10)) {
+    const doc = await getMatchdayDoc(date);
+    const matchCount = doc?.competitions?.reduce((n, c) => n + (c.matches?.length ?? 0), 0) ?? 0;
+    isThinPast = matchCount === 0;
+  }
+
   return {
     title,
     description,
     alternates: { canonical: `/en/${date}` },
     openGraph: { title, description, url: `/en/${date}` },
     twitter: { title, description },
+    ...(isThinPast ? { robots: { index: false, follow: true } } : {}),
   };
 }
 

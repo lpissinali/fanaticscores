@@ -1,4 +1,5 @@
 import type { MetadataRoute } from 'next';
+import { matchPath, teamPath } from '@/lib/slugs';
 
 const BASE = 'https://www.fanaticscores.com';
 
@@ -67,9 +68,9 @@ function currentSeason(): number {
   return now.getMonth() < 6 ? now.getFullYear() - 1 : now.getFullYear();
 }
 
-async function fetchTeamIds(): Promise<string[]> {
+async function fetchTeamIds(): Promise<{ id: string; name: string }[]> {
   // Skip at build time / without creds for two reasons (mirrors
-  // fetchRecentMatchIds below): (a) fetchAF pulls in the Firestore Admin SDK,
+  // fetchRecentWindow below): (a) fetchAF pulls in the Firestore Admin SDK,
   // which must stay out of the `next build` worker (native gRPC bindings crash
   // it on Windows); (b) the previous raw-fetch version burned 8 *uncached*
   // /standings calls per build AND per cold Cloud Run instance, since
@@ -88,7 +89,7 @@ async function fetchTeamIds(): Promise<string[]> {
   const { fetchAF, hasBodyErrors } = await import('@/lib/serverApi/config');
 
   const season = currentSeason();
-  const ids = new Set<string>();
+  const teams = new Map<string, string>(); // id → name (for the slugged URL)
 
   for (const leagueId of TEAM_LEAGUE_IDS) {
     try {
@@ -102,7 +103,7 @@ async function fetchTeamIds(): Promise<string[]> {
       const json = await res.json() as {
         errors?: unknown;
         response: Array<{
-          league: { standings: Array<Array<{ team: { id: number } }>> };
+          league: { standings: Array<Array<{ team: { id: number; name?: string } }>> };
         }>;
       };
       if (hasBodyErrors(json.errors)) continue;
@@ -110,7 +111,7 @@ async function fetchTeamIds(): Promise<string[]> {
       const groups = json.response?.[0]?.league?.standings ?? [];
       for (const group of groups) {
         for (const row of group) {
-          if (row.team?.id) ids.add(String(row.team.id));
+          if (row.team?.id) teams.set(String(row.team.id), row.team.name ?? '');
         }
       }
     } catch {
@@ -118,30 +119,35 @@ async function fetchTeamIds(): Promise<string[]> {
     }
   }
 
-  return Array.from(ids);
+  return Array.from(teams, ([id, name]) => ({ id, name }));
 }
 
 // ── Sitemap ───────────────────────────────────────────────────────────────────
 
-// ── Recent match IDs ───────────────────────────────────────────────────────
+// ── Recent matches + populated dates ─────────────────────────────────────────
 
-// Collect match IDs from the last `days` matchday docs (the same curated
-// matches the site renders). Reads come from Firestore via the Admin SDK, so
-// no extra api-football quota is used.
+interface RecentMatchEntry { id: string; home: string; away: string; date: string }
+interface RecentWindow { matches: RecentMatchEntry[]; datesWithMatches: string[] }
+
+// Collect matches (id + team names + date, for slugged URLs) and the set of
+// dates that actually had fixtures from the last `days` matchday docs — the
+// same curated matches the site renders. Reads come from Firestore via the
+// Admin SDK, so no extra api-football quota is used. Date pages with no doc /
+// no matches are thin (empty) pages and are deliberately NOT sitemapped.
 //
 // IMPORTANT: firebase-admin is loaded with a *dynamic* import inside this
 // function, never at module top-level. The sitemap route is executed during
 // `next build`, and pulling the Admin SDK's native gRPC bindings into the build
 // worker crashes it on Windows (exit 0xC0000409). Bailing out before the import
 // at build time / when no credentials exist keeps the Admin SDK out of the
-// build entirely. Returns [] then — populated on the daily production
+// build entirely. Returns empty then — populated on the daily production
 // revalidation, where ADC is available.
-async function fetchRecentMatchIds(now: Date, days = 30): Promise<string[]> {
-  if (process.env.NEXT_PHASE === 'phase-production-build') return [];
+async function fetchRecentWindow(now: Date, days = 30): Promise<RecentWindow> {
+  if (process.env.NEXT_PHASE === 'phase-production-build') return { matches: [], datesWithMatches: [] };
   const hasCreds =
     process.env.NODE_ENV === 'production' ||
     Boolean(process.env.GOOGLE_APPLICATION_CREDENTIALS);
-  if (!hasCreds) return [];
+  if (!hasCreds) return { matches: [], datesWithMatches: [] };
 
   const { getMatchdayDoc } = await import('@/lib/serverApi/matchdayDoc');
 
@@ -158,27 +164,41 @@ async function fetchRecentMatchIds(now: Date, days = 30): Promise<string[]> {
   });
 
   const BATCH = 15;
-  const ids = new Set<string>();
+  const seen = new Set<string>();
+  const matches: RecentMatchEntry[] = [];
+  const datesWithMatches: string[] = [];
   for (let i = 0; i < ymds.length; i += BATCH) {
-    const batch = await Promise.all(ymds.slice(i, i + BATCH).map(ymd => getMatchdayDoc(ymd)));
-    for (const doc of batch) {
-      if (!doc) continue;
+    const slice = ymds.slice(i, i + BATCH);
+    const batch = await Promise.all(slice.map(ymd => getMatchdayDoc(ymd)));
+    batch.forEach((doc, j) => {
+      if (!doc) return;
+      let dayHasMatches = false;
       for (const c of doc.competitions ?? []) {
         for (const m of c.matches ?? []) {
-          if (m?.id) ids.add(String(m.id));
+          if (!m?.id) continue;
+          dayHasMatches = true;
+          if (seen.has(String(m.id))) continue;
+          seen.add(String(m.id));
+          matches.push({
+            id: String(m.id),
+            home: m.home?.name ?? '',
+            away: m.away?.name ?? '',
+            date: slice[j],
+          });
         }
       }
-    }
+      if (dayHasMatches) datesWithMatches.push(slice[j]);
+    });
   }
-  return Array.from(ids);
+  return { matches, datesWithMatches };
 }
 
 export const revalidate = 86400; // regenerate daily
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const teamIds = await fetchTeamIds();
+  const teams = await fetchTeamIds();
   const now = new Date();
-  const matchIds = await fetchRecentMatchIds(now);
+  const { matches, datesWithMatches } = await fetchRecentWindow(now);
 
   const staticEntries: MetadataRoute.Sitemap = [
     { url: `${BASE}/en/today`,        lastModified: now, changeFrequency: 'daily',  priority: 1.0 },
@@ -191,20 +211,17 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${BASE}/en/cookies`,      lastModified: now, changeFrequency: 'yearly', priority: 0.3 },
   ];
 
-  // Recent date pages (/en/YYYY-MM-DD). These are now server-rendered with that
-  // day's fixtures/results, so each is unique, indexable content. Start at
-  // yesterday and go back 14 days — today is already covered by /en/today
-  // (which carries its own canonical), so we skip it to avoid duplication.
-  const recentDateEntries: MetadataRoute.Sitemap = Array.from({ length: 90 }, (_, i) => {
-    const d = new Date(now);
-    d.setUTCDate(d.getUTCDate() - (i + 1));
-    return {
-      url: `${BASE}/en/${d.toISOString().slice(0, 10)}`,
-      lastModified: now,
-      changeFrequency: 'weekly' as const,
-      priority: 0.5,
-    };
-  });
+  // Recent date pages (/en/YYYY-MM-DD), but ONLY dates whose matchday doc
+  // actually has fixtures — an empty date page is thin content that drags the
+  // index quality down ("Discovered/Crawled – not indexed"). Today is already
+  // covered by /en/today (which carries its own canonical). Older date pages
+  // remain reachable via internal links; they just aren't advertised.
+  const recentDateEntries: MetadataRoute.Sitemap = datesWithMatches.map(ymd => ({
+    url: `${BASE}/en/${ymd}`,
+    lastModified: now,
+    changeFrequency: 'weekly' as const,
+    priority: 0.5,
+  }));
 
   const competitionEntries: MetadataRoute.Sitemap = COMPETITIONS.map(({ code, priority }) => ({
     url: `${BASE}/en/competition/${code}`,
@@ -213,17 +230,19 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority,
   }));
 
-  const teamEntries: MetadataRoute.Sitemap = teamIds.map(id => ({
-    url: `${BASE}/en/team/${id}`,
+  // Slugged team URLs (/en/team/arsenal-42) — the bare-id form 308s here.
+  const teamEntries: MetadataRoute.Sitemap = teams.map(({ id, name }) => ({
+    url: `${BASE}${teamPath(id, name)}`,
     lastModified: now,
     changeFrequency: 'weekly',
     priority: 0.7,
   }));
 
-  // Recent match pages (/en/match/{id}) — server-rendered result pages that
-  // make good evergreen, long-tail content (e.g. "Team A vs Team B result").
-  const matchEntries: MetadataRoute.Sitemap = matchIds.map(id => ({
-    url: `${BASE}/en/match/${id}`,
+  // Recent match pages — server-rendered result pages that make good
+  // evergreen, long-tail content, now with descriptive slugged URLs
+  // (/en/match/arsenal-vs-chelsea-2026-07-01-1435553).
+  const matchEntries: MetadataRoute.Sitemap = matches.map(m => ({
+    url: `${BASE}${matchPath(m.id, m.home, m.away, m.date)}`,
     lastModified: now,
     changeFrequency: 'weekly',
     priority: 0.5,

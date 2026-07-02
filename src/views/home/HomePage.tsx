@@ -7,6 +7,7 @@ import Link from 'next/link';
 import type { SupportedLocale } from '../../i18n';
 import type { Competition, FeaturedMatch, Match, TrendingItem } from '../../lib/types';
 import { useMatches, type MatchdayDoc } from '../../lib/useMatches';
+import { matchPath, teamPath } from '@/lib/slugs';
 
 import Sidebar from '../../components/layout/Sidebar/Sidebar';
 import Footer from '../../components/layout/Footer/Footer';
@@ -69,8 +70,8 @@ function DesktopFeatured({ featured, locale }: { featured: FeaturedMatch | null;
       role="button"
       tabIndex={0}
       style={{ cursor: 'pointer' }}
-      onClick={() => router.push(`/${locale}/match/${m.id}`)}
-      onKeyDown={(e) => { if (e.key === 'Enter') router.push(`/${locale}/match/${m.id}`); }}
+      onClick={() => router.push(matchPath(m.id, m.home.name, m.away.name, m.kickoffIso))}
+      onKeyDown={(e) => { if (e.key === 'Enter') router.push(matchPath(m.id, m.home.name, m.away.name, m.kickoffIso)); }}
     >
       <div className={styles.featuredGlow} aria-hidden="true" />
 
@@ -106,7 +107,7 @@ function DesktopFeatured({ featured, locale }: { featured: FeaturedMatch | null;
             <div className={styles.teamRole}>Home</div>
             <div className={styles.teamName} style={awayWins ? { opacity: 0.5 } : undefined}>
               {m.home.id
-                ? <Link href={`/${locale}/team/${m.home.id}`} onClick={e => e.stopPropagation()} style={{ color: 'inherit', textDecoration: 'none' }}>{m.home.name}</Link>
+                ? <Link href={teamPath(m.home.id, m.home.name)} onClick={e => e.stopPropagation()} style={{ color: 'inherit', textDecoration: 'none' }}>{m.home.name}</Link>
                 : m.home.name}
               {isPen && homeWins && <PenTag />}
             </div>
@@ -125,7 +126,7 @@ function DesktopFeatured({ featured, locale }: { featured: FeaturedMatch | null;
             <div className={styles.teamName} style={homeWins ? { opacity: 0.5 } : undefined}>
               {isPen && awayWins && <PenTag />}
               {m.away.id
-                ? <Link href={`/${locale}/team/${m.away.id}`} onClick={e => e.stopPropagation()} style={{ color: 'inherit', textDecoration: 'none' }}>{m.away.name}</Link>
+                ? <Link href={teamPath(m.away.id, m.away.name)} onClick={e => e.stopPropagation()} style={{ color: 'inherit', textDecoration: 'none' }}>{m.away.name}</Link>
                 : m.away.name}
             </div>
           </div>
@@ -173,7 +174,7 @@ function DesktopFeatured({ featured, locale }: { featured: FeaturedMatch | null;
 
 function DesktopMatchSection({ comp }: { comp: Competition }) {
   const router = useRouter();
-  const handleClick = (m: Match) => router.push(`/en/match/${m.id}`);
+  const handleClick = (m: Match) => router.push(matchPath(m.id, m.home.name, m.away.name, m.kickoffIso));
   return (
     <div className={styles.compBlock}>
       <div className={styles.compHeader} style={{ cursor: 'pointer' }} onClick={() => router.push(`/en/competition/${comp.id}`)}>
@@ -445,8 +446,8 @@ function MobileFeatured({ featured, locale }: { featured: FeaturedMatch | null; 
       role="button"
       tabIndex={0}
       style={{ cursor: 'pointer' }}
-      onClick={() => router.push(`/${locale}/match/${m.id}`)}
-      onKeyDown={(e) => { if (e.key === 'Enter') router.push(`/${locale}/match/${m.id}`); }}
+      onClick={() => router.push(matchPath(m.id, m.home.name, m.away.name, m.kickoffIso))}
+      onKeyDown={(e) => { if (e.key === 'Enter') router.push(matchPath(m.id, m.home.name, m.away.name, m.kickoffIso)); }}
     >
       <div className={styles.mobFeaturedGlow} aria-hidden="true" />
 
@@ -477,7 +478,7 @@ function MobileFeatured({ featured, locale }: { featured: FeaturedMatch | null; 
           <Crest team={m.home} size="lg" />
           <span className={styles.mobTeamName} style={awayWins ? { opacity: 0.5 } : undefined}>
             {m.home.id
-              ? <Link href={`/${locale}/team/${m.home.id}`} onClick={e => e.stopPropagation()} style={{ color: 'inherit', textDecoration: 'none' }}>{m.home.short}</Link>
+              ? <Link href={teamPath(m.home.id, m.home.name)} onClick={e => e.stopPropagation()} style={{ color: 'inherit', textDecoration: 'none' }}>{m.home.short}</Link>
               : m.home.short}
             {isPen && homeWins && <PenTag />}
           </span>
@@ -491,7 +492,7 @@ function MobileFeatured({ featured, locale }: { featured: FeaturedMatch | null; 
           <Crest team={m.away} size="lg" />
           <span className={styles.mobTeamName} style={homeWins ? { opacity: 0.5 } : undefined}>
             {m.away.id
-              ? <Link href={`/${locale}/team/${m.away.id}`} onClick={e => e.stopPropagation()} style={{ color: 'inherit', textDecoration: 'none' }}>{m.away.short}</Link>
+              ? <Link href={teamPath(m.away.id, m.away.name)} onClick={e => e.stopPropagation()} style={{ color: 'inherit', textDecoration: 'none' }}>{m.away.short}</Link>
               : m.away.short}
             {isPen && awayWins && <PenTag />}
           </span>
@@ -647,7 +648,7 @@ function MobileLayout({ featured, competitions, loading, error, aiBrief, locale,
                 </div>
                 <Icon name="chevron-right" size={14} style={{ color: 'var(--text-faint)' }} />
               </div>
-              {comp.matches.map((m) => <MatchRow key={m.id} match={m} locale="en" onClick={(m) => router.push(`/en/match/${m.id}`)} />)}
+              {comp.matches.map((m) => <MatchRow key={m.id} match={m} locale="en" onClick={(m) => router.push(matchPath(m.id, m.home.name, m.away.name, m.kickoffIso))} />)}
             </div>
           ))
         )}

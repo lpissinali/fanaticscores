@@ -6,6 +6,7 @@
 
 import { fetchAF, hasBodyErrors, currentSeason, COMP_CODE_TO_LEAGUE_ID, CUP_CODES, AF_LIVE_TTL_SECONDS, AF_HOT_TTL_SECONDS, AF_SCORERS_TTL_SECONDS, AF_STABLE_TTL_SECONDS } from './config';
 import { isRateLimited } from './rateLimit';
+import { readCompAgg, writeCompAgg } from './compAgg';
 
 // ── Public types (mirrors src/lib/api/competitionDetails.ts) ─────────────────
 
@@ -156,7 +157,9 @@ function mapFixture(f: AFFixtureRaw): CompFixture {
 
 async function fetchCompInfo(code: string, leagueId: number): Promise<CompInfo | null> {
   try {
-    const res  = await fetchAF(`/leagues?id=${leagueId}`);
+    // League identity (name, logo, country, season dates) is static mid-season
+    // — read at the 7-day window instead of the default hour.
+    const res  = await fetchAF(`/leagues?id=${leagueId}`, AF_STABLE_TTL_SECONDS);
     if (!res.ok) return null;
     const json = await res.json() as { response: AFLeagueEntry[]; errors: unknown };
     if (hasBodyErrors(json.errors)) return null;
@@ -564,6 +567,14 @@ export async function fetchCompetitionDetail(code: string): Promise<CompetitionD
   // No daily-budget gate: fetchAF serves stale cache when the quota trips, so
   // competition pages stay up (200) for crawlers instead of 404ing.
 
+  // Materialized multi-group aggregation (compAgg.ts): while the doc is fresh
+  // a render is one Firestore read — no upstream calls, no events fan-out, and
+  // cross-instance stampede protection the per-endpoint caches can't give.
+  // Only multi-group comps ever write a doc, so single-group comps miss here
+  // (one cheap Firestore read) and take the normal path below.
+  const materialized = await readCompAgg(code);
+  if (materialized) return materialized;
+
   const [info, standingsFirst] = await Promise.all([
     fetchCompInfo(code, leagueId),
     fetchStandings(code, leagueId),
@@ -661,8 +672,14 @@ export async function fetchCompetitionDetail(code: string): Promise<CompetitionD
     if (seasonOver) info.season.winner = standingsFetch.winner;
   }
 
-  return {
+  const result: CompetitionDetailData = {
     info, standingGroups: standingsFetch.groups,
     scorers, upcomingFixtures: fixtures.upcoming, recentResults: fixtures.recent,
   };
+
+  // Materialize the expensive multi-group aggregation for the whole fleet
+  // (fire-and-forget). Single-group comps stay per-endpoint-cached only.
+  if (isMultiGroup) writeCompAgg(code, result, hot);
+
+  return result;
 }

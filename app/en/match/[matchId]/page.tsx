@@ -1,7 +1,8 @@
 import type { Metadata } from 'next';
-import { notFound } from 'next/navigation';
+import { notFound, permanentRedirect } from 'next/navigation';
 import { headers } from 'next/headers';
 import { fetchMatchDetail, fetchRelatedFixtures } from '@/lib/serverApi/matchDetails';
+import { matchPath, teamPath, extractIdFromSlug, safeDecode } from '@/lib/slugs';
 import type { MatchDetailData, MatchEvent, MatchStats, PenaltyKick, StandingRow, RelatedFixture } from '@/lib/serverApi/matchDetails';
 import Sidebar from '@/src/components/layout/Sidebar/Sidebar';
 import Footer from '@/src/components/layout/Footer/Footer';
@@ -25,13 +26,16 @@ async function isCrawler(): Promise<boolean> {
 }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  const { matchId } = await params;
+  const { matchId: segment } = await params;
+  const matchId = extractIdFromSlug(segment);
+  if (!matchId) return { title: 'Match' };
   const data = await fetchMatchDetail(matchId, { lite: await isCrawler() });
   if (!data) return { title: 'Match' };
   const score = data.home.score !== null && data.away.score !== null ? `${data.home.score}–${data.away.score}` : 'vs';
   const title = `${data.home.name} ${score} ${data.away.name} — ${data.competition}`;
   const description = `Match details for ${data.home.name} vs ${data.away.name} in ${data.competition}${data.venue ? ` at ${data.venue}` : ''}.`;
-  const url = `/en/match/${matchId}`;
+  // Canonical is always the slugged form, whatever segment was requested.
+  const url = matchPath(matchId, data.home.name, data.away.name, data.kickoff);
   return { title, description, alternates: { canonical: url }, openGraph: { title, description, url }, twitter: { title, description } };
 }
 
@@ -91,7 +95,7 @@ function ScoreHeader({ d, matchId }: { d: MatchDetailData; matchId: string }) {
         </Link>
       </div>
       <div className={styles.scoreGrid}>
-        <Link href={`/en/team/${d.home.id}`} className={styles.teamLeft} style={{ textDecoration: 'none' }}>
+        <Link href={teamPath(d.home.id, d.home.name)} className={styles.teamLeft} style={{ textDecoration: 'none' }}>
           {d.home.crest && <img src={d.home.crest} alt={d.home.name} width={56} height={56} style={{ objectFit: 'contain' }} />}
           <div><div className={styles.teamRole}>Home</div><div className={styles.teamName} style={win.away ? { opacity: 0.5 } : undefined}>{d.home.name}{d.status === 'PEN' && win.home && <PenTag />}</div></div>
         </Link>
@@ -100,7 +104,7 @@ function ScoreHeader({ d, matchId }: { d: MatchDetailData; matchId: string }) {
           <span className={styles.scoreDash}>–</span>
           <span className={styles.score} style={win.home ? { opacity: 0.5 } : undefined}>{d.away.score ?? '--'}</span>
         </div>
-        <Link href={`/en/team/${d.away.id}`} className={styles.teamRight} style={{ textDecoration: 'none' }}>
+        <Link href={teamPath(d.away.id, d.away.name)} className={styles.teamRight} style={{ textDecoration: 'none' }}>
           <div style={{ textAlign: 'right' }}><div className={styles.teamRole}>Away</div><div className={styles.teamName} style={win.home ? { opacity: 0.5 } : undefined}>{d.status === 'PEN' && win.away && <PenTag />}{d.away.name}</div></div>
           {d.away.crest && <img src={d.away.crest} alt={d.away.name} width={56} height={56} style={{ objectFit: 'contain' }} />}
         </Link>
@@ -278,7 +282,7 @@ function StandingsSection({ rows, homeId, awayId, compName }: { rows: StandingRo
           <span className={styles.colNum}>GD</span><span className={styles.colPts}>Pts</span>
         </div>
         {rows.map(r => (
-          <Link key={r.teamId} href={`/en/team/${r.teamId}`}
+          <Link key={r.teamId} href={teamPath(r.teamId, r.teamName)}
             className={[styles.tableRow, (r.teamId === homeId || r.teamId === awayId) ? styles.highlighted : ''].filter(Boolean).join(' ')}
             style={{ textDecoration: 'none' }}>
             <span className={styles.colPos}>{r.position}</span>
@@ -356,7 +360,7 @@ function MobMatchCard({ d, matchId }: { d: MatchDetailData; matchId: string }) {
         </Link>
       </div>
       <div className={styles.mobScoreGrid}>
-        <Link href={`/en/team/${d.home.id}`} className={styles.mobTeamLeft} style={{ textDecoration: 'none' }}>
+        <Link href={teamPath(d.home.id, d.home.name)} className={styles.mobTeamLeft} style={{ textDecoration: 'none' }}>
           {d.home.crest && <img src={d.home.crest} alt={d.home.name} width={48} height={48} style={{ objectFit: 'contain' }} />}
           <div className={styles.mobTeamName} style={win.away ? { opacity: 0.5 } : undefined}>{d.home.short || d.home.name}{d.status === 'PEN' && win.home && <PenTag />}</div>
         </Link>
@@ -365,7 +369,7 @@ function MobMatchCard({ d, matchId }: { d: MatchDetailData; matchId: string }) {
           <span className={styles.mobScoreDash}>–</span>
           <span className={styles.mobScore} style={win.home ? { opacity: 0.5 } : undefined}>{d.away.score ?? '--'}</span>
         </div>
-        <Link href={`/en/team/${d.away.id}`} className={styles.mobTeamRight} style={{ textDecoration: 'none' }}>
+        <Link href={teamPath(d.away.id, d.away.name)} className={styles.mobTeamRight} style={{ textDecoration: 'none' }}>
           {d.away.crest && <img src={d.away.crest} alt={d.away.name} width={48} height={48} style={{ objectFit: 'contain' }} />}
           <div className={styles.mobTeamName} style={win.home ? { opacity: 0.5 } : undefined}>{d.away.short || d.away.name}{d.status === 'PEN' && win.away && <PenTag />}</div>
         </Link>
@@ -403,7 +407,7 @@ function RelatedFixturesRail({ fixtures, compCode, compName }: { fixtures: Relat
             ? `${f.homeTeam.score}–${f.awayTeam.score}`
             : time;
           return (
-            <Link key={f.id} href={`/en/match/${f.id}`} style={{ textDecoration: 'none', display: 'flex', alignItems: 'center', gap: 8, padding: '6px 0', borderBottom: '1px solid var(--border)', color: 'inherit' }}>
+            <Link key={f.id} href={matchPath(f.id, f.homeTeam.name, f.awayTeam.name, f.utcDate)} style={{ textDecoration: 'none', display: 'flex', alignItems: 'center', gap: 8, padding: '6px 0', borderBottom: '1px solid var(--border)', color: 'inherit' }}>
               <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', minWidth: 30 }}>
                 {f.homeTeam.crest && <img src={f.homeTeam.crest} alt={f.homeTeam.name} width={18} height={18} style={{ objectFit: 'contain' }} />}
                 {f.awayTeam.crest && <img src={f.awayTeam.crest} alt={f.awayTeam.name} width={18} height={18} style={{ objectFit: 'contain', marginTop: 2 }} />}
@@ -440,10 +444,20 @@ function InfoCard({ d }: { d: MatchDetailData }) {
 }
 
 export default async function MatchPage({ params }: Props) {
-  const { matchId } = await params;
+  const { matchId: segment } = await params;
+  const matchId = extractIdFromSlug(segment);
+  if (!matchId) notFound();
   const data = await fetchMatchDetail(matchId, { lite: await isCrawler() });
   if (!data) notFound();
   const d = data as MatchDetailData;
+
+  // 308 any non-canonical segment (legacy bare id, stale/renamed slug) to the
+  // slugged URL so Google consolidates signals on one form.
+  const canonicalPath = matchPath(matchId, d.home.name, d.away.name, d.kickoff);
+  if (safeDecode(segment) !== canonicalPath.split('/').pop()) {
+    permanentRedirect(canonicalPath);
+  }
+
   const matchTitle = `${d.home.short || d.home.name} vs ${d.away.short || d.away.name}`;
 
   const relatedFixtures = d.compCode
@@ -527,7 +541,7 @@ export default async function MatchPage({ params }: Props) {
     // for upcoming matches and Discontinued for finished ones.
     offers: {
       '@type': 'Offer',
-      url: `https://www.fanaticscores.com/en/match/${matchId}`,
+      url: `https://www.fanaticscores.com${canonicalPath}`,
       availability: ['FT', 'AET', 'PEN', 'POSTPONED', 'CANCELLED'].includes(d.status)
         ? 'https://schema.org/Discontinued'
         : 'https://schema.org/SoldOut',
@@ -536,7 +550,7 @@ export default async function MatchPage({ params }: Props) {
       // validFrom is required by Google's Offer validator; use the kickoff time.
       validFrom: d.kickoff ?? new Date().toISOString(),
     },
-    url: `https://www.fanaticscores.com/en/match/${matchId}`,
+    url: `https://www.fanaticscores.com${canonicalPath}`,
   };
 
   const breadcrumb = {
@@ -545,7 +559,7 @@ export default async function MatchPage({ params }: Props) {
     itemListElement: [
       { '@type': 'ListItem', position: 1, name: 'Home',        item: 'https://www.fanaticscores.com/en/today' },
       { '@type': 'ListItem', position: 2, name: d.competition,  item: d.compCode ? `https://www.fanaticscores.com/en/competition/${d.compCode}` : 'https://www.fanaticscores.com/en/competitions' },
-      { '@type': 'ListItem', position: 3, name: `${d.home.name} vs ${d.away.name}`, item: `https://www.fanaticscores.com/en/match/${matchId}` },
+      { '@type': 'ListItem', position: 3, name: `${d.home.name} vs ${d.away.name}`, item: `https://www.fanaticscores.com${canonicalPath}` },
     ],
   };
 
