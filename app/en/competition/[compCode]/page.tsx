@@ -285,8 +285,15 @@ function FixtureSection({ title, fixtures }: { title: string; fixtures: CompFixt
       <h2 className={styles.sectionTitle}>{title}</h2>
       <div className={styles.matchList}>
         {fixtures.map(f => {
-          const isFinished = FINISHED_UI.has(f.status);
-          const isLive = LIVE_UI.has(f.status);
+          // Stale guard: a not-finished fixture whose kickoff is >3.5h in the
+          // past (max match length incl. ET + pens) can't still be live/upcoming
+          // — it's stale data (e.g. served from cache during a budget lockout).
+          // Render it as finished so a completed game never shows a LIVE badge or
+          // a future kickoff time.
+          const kickoffMs = Date.parse(f.utcDate);
+          const stalePast = Number.isFinite(kickoffMs) && Date.now() - kickoffMs > 3.5 * 3_600_000;
+          const isFinished = FINISHED_UI.has(f.status) || stalePast;
+          const isLive = LIVE_UI.has(f.status) && !stalePast;
           const isScheduled = !isFinished && !isLive;
           // Finished → "FT"/"AET"/"AP" (after penalties); live → "LIVE"; else date + time.
           const finishedLabel = f.status === 'PEN' ? 'AP' : f.status === 'AET' ? 'AET' : 'FT';

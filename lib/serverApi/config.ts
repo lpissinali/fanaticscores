@@ -104,11 +104,33 @@ type AFCoreResult = { status: number; body: string; source: 'shared-hit' | 'shar
  * with exponential back-off on 429; records every real network attempt against
  * the daily budget; writes only well-formed, error-free bodies to the cache.
  */
+/**
+ * Coarse endpoint category for a raw api-football path, so the upstream-call
+ * log lines can be aggregated in Cloud Logging to see what's actually spending
+ * the daily budget. Temporary diagnostic — safe to keep, cheap to remove.
+ */
+function afUpstreamCategory(path: string): string {
+  if (path.startsWith('/fixtures/events'))      return 'events';
+  if (path.startsWith('/fixtures/statistics'))  return 'stats';
+  if (path.startsWith('/fixtures/headtohead'))  return 'h2h';
+  if (path.startsWith('/fixtures?id='))         return 'fixture-detail';
+  if (path.startsWith('/fixtures'))             return 'fixtures-list';
+  if (path.startsWith('/standings'))            return 'standings';
+  if (path.startsWith('/players/topscorers'))   return 'topscorers';
+  if (path.startsWith('/players'))              return 'players';
+  if (path.startsWith('/teams'))                return 'teams';
+  if (path.startsWith('/leagues'))              return 'leagues';
+  return 'other';
+}
+
 async function fetchUpstream(path: string, retries: number, delayMs: number): Promise<AFCoreResult> {
   for (;;) {
     // Every real network attempt counts against api-football's daily quota
     // (including retries and error responses), so record it as such.
     recordUpstreamCall();
+    // Diagnostic: which endpoint categories are actually hitting upstream.
+    // Aggregate in Cloud Logging: jsonPayload/textPayload contains "[af-upstream]".
+    console.log(`[af-upstream] ${afUpstreamCategory(path)} ${path}`);
 
     const res = await fetch(`${AF_BASE}${path}`, {
       headers: afHeaders(),

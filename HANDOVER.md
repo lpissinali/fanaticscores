@@ -11,7 +11,10 @@
 ## ⚠️ Deploy state
 
 - **FUNCTIONS — ✅ deployed 2026-07-01** via `firebase deploy --only functions` (predeploy build hook active).
-- **WEB — ⏳ HOTFIX PENDING (git push).** The 2026-07-01 web deploy OOM'd the sitemap route ("connection termination") — 512 MiB + ~90 concurrent matchday-doc reads. Fix on disk, needs redeploy: sitemap no longer does heavy I/O (match window 90→**30 days**, batched, standings `retries=0`; date URLs are pure date-math, widened to **90 days**), so `memoryMiB` stays at **512**. Everything else from the 2026-07-01 web deploy is live.
+- **WEB — ⏳ PENDING (git push).** The 2026-07-01 deploy is live; **new changes on disk** since then:
+  - **Stale-fixture guard** — a not-finished fixture whose kickoff is >3.5h past renders as finished (no more "finished game shows LIVE/upcoming"). Added to the competition page `FixtureSection` and the match page (`effectiveStatus`). Root cause: the stale-cache-on-budget-lockout serving frozen fixture data.
+  - **`[af-upstream]` diagnostic log** in `config.ts` `fetchUpstream` — logs a categorized line on every upstream call so Cloud Logging can show what's spending the daily budget (investigate before touching `DAILY_LIMIT`).
+- **FUNCTIONS — ✅ deployed 2026-07-01** (unchanged since).
 
 (Reminder: `firebase deploy` does NOT deploy the Next.js web app — git push; build locally first, `ignoreBuildErrors` is on.)
 
@@ -51,8 +54,10 @@
 
 ## Open / follow-ups
 
-- Deploy web + functions; resubmit sitemap; watch Search Console **Pages** (Indexed vs "Crawled – not indexed") and **Crawl stats** (404/5xx should flatten).
-- Watch Cloud Run for OOM at 512 MiB.
+- **Resubmit the sitemap** in Search Console (both deploys are live). Then watch **Pages** (Indexed vs "Crawled/Discovered – not indexed") and **Crawl stats** (404/5xx should flatten now that quota-trips serve stale cache instead of 404).
+- **Short-term watch:** Cloud Run logs for 503 / "connection termination" (running at 512 MiB again). If any recur, bump `apphosting.yaml` `memoryMiB` back to 1024.
+- **Budget investigation (in progress):** the daily api-football budget (6,800) is tripping — that's why the stale-cache serve froze fixture data. After the pending web deploy, aggregate Cloud Logging for `[af-upstream]` (group by the category token: events / stats / fixtures-list / standings / topscorers / fixture-detail / teams…) over a day to see what dominates, then cut it (likely a too-short TTL or the multi-group live scorer events fan-out) before considering raising `DAILY_LIMIT` toward 7,200. Immediate relief: reset `afDaily/{today-UTC}.count = 0`.
+- **Search Console indexing** (~78 indexed / 43 not): needs the user to share the top "not indexed" reasons to know if there's a real fix vs. the new-domain authority wait. `site:` count (~310) is inflated — trust GSC. Give changes days–weeks; don't spam "Validate fix".
 - **Cost**: confirmed ~94% is the always-on warm Cloud Run min-instance (memory 66.7 Kč + CPU 21.7 Kč of ~94 Kč / 2wk). Firestore is free-tier (0 Kč) — the client-side live-clock optimization is **not needed for cost**. Decide `minInstances: 1` (keep warm for crawl) vs `0` (near-zero cost, cold starts) later, once indexed.
 - **Optional cost hygiene** (console/gcloud, not code): Artifact Registry cleanup policy (keep last 3, delete untagged >7d) + GCS lifecycle rule on the Cloud Build bucket. ~1.3 Kč, low priority.
 - **GA www-vs-apex** verification (from the original handoff) was never finished.

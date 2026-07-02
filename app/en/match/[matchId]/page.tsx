@@ -44,13 +44,25 @@ function decideWinner(d: MatchDetailData): { home: boolean; away: boolean } {
   };
 }
 
+/** A LIVE/HT status whose kickoff is >3.5h past (max match length incl. ET +
+ *  pens) is stale — e.g. served from cache during a budget lockout. Treat it as
+ *  finished so a completed match never shows a LIVE badge. */
+function effectiveStatus(d: MatchDetailData): MatchDetailData['status'] {
+  if (d.status === 'LIVE' || d.status === 'HT') {
+    const k = Date.parse(d.kickoff);
+    if (Number.isFinite(k) && Date.now() - k > 3.5 * 3_600_000) return 'FT';
+  }
+  return d.status;
+}
+
 function ScoreHeader({ d, matchId }: { d: MatchDetailData; matchId: string }) {
+  const st = effectiveStatus(d);
   const statusChip =
-    d.status === 'LIVE' ? <span className="chip live">Live{d.minute ? ` · ${d.minute}′` : ''}</span> :
-    d.status === 'HT'   ? <span className="chip ht">Half Time</span> :
-    d.status === 'FT'   ? <span className="chip ft">Full Time</span> :
-    d.status === 'AET'  ? <span className="chip ft">After Extra Time</span> :
-    d.status === 'PEN'  ? <span className="chip ft">After Penalties</span> :
+    st === 'LIVE' ? <span className="chip live">Live{d.minute ? ` · ${d.minute}′` : ''}</span> :
+    st === 'HT'   ? <span className="chip ht">Half Time</span> :
+    st === 'FT'   ? <span className="chip ft">Full Time</span> :
+    st === 'AET'  ? <span className="chip ft">After Extra Time</span> :
+    st === 'PEN'  ? <span className="chip ft">After Penalties</span> :
                           <span className="chip"><LocalKickoff iso={d.kickoff} /></span>;
   const win = decideWinner(d);
   return (
@@ -268,12 +280,13 @@ function H2HSection({ d }: { d: MatchDetailData }) {
 }
 
 function MobMatchCard({ d, matchId }: { d: MatchDetailData; matchId: string }) {
+  const st = effectiveStatus(d);
   const statusChip =
-    d.status === 'LIVE' ? <span className="chip live">Live{d.minute ? ` · ${d.minute}′` : ''}</span> :
-    d.status === 'HT'   ? <span className="chip ht">Half Time</span> :
-    d.status === 'FT'   ? <span className="chip ft">Full Time</span> :
-    d.status === 'AET'  ? <span className="chip ft">AET</span> :
-    d.status === 'PEN'  ? <span className="chip ft">After Penalties</span> :
+    st === 'LIVE' ? <span className="chip live">Live{d.minute ? ` · ${d.minute}′` : ''}</span> :
+    st === 'HT'   ? <span className="chip ht">Half Time</span> :
+    st === 'FT'   ? <span className="chip ft">Full Time</span> :
+    st === 'AET'  ? <span className="chip ft">AET</span> :
+    st === 'PEN'  ? <span className="chip ft">After Penalties</span> :
                           <span className="chip"><LocalKickoff iso={d.kickoff} /></span>;
   const win = decideWinner(d);
   return (
