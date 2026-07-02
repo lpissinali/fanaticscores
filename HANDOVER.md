@@ -11,7 +11,7 @@
 ## ⚠️ Deploy state
 
 - **FUNCTIONS — ✅ deployed 2026-07-01** via `firebase deploy --only functions` (predeploy build hook active).
-- **WEB — ⏳ PENDING (git push).** The 2026-07-01 deploy is live; **new changes on disk** since then:
+- **WEB — ⏳ PENDING (git push) — URGENT.** The live site is OOMing at 512 MiB ("connection termination"); the pending deploy includes **`memoryMiB` reverted to 1024** (site-down fix — deploy this ASAP). Full list of changes on disk since the last deploy:
   - **Stale-fixture guard** — a not-finished fixture whose kickoff is >3.5h past renders as finished (no more "finished game shows LIVE/upcoming"). Added to the competition page `FixtureSection` and the match page (`effectiveStatus`). Root cause: the stale-cache-on-budget-lockout serving frozen fixture data.
   - **`[af-upstream]` diagnostic log** in `config.ts` `fetchUpstream` — logs a categorized line on every upstream call so Cloud Logging can show what's spending the daily budget.
   - **Cheaper crawled match pages + new Match Stats section.** The budget culprit was Googlebot walking the now-larger match graph (~4 api calls/page). Bots (`lite`, detected via `isCrawler()` user-agent) now get only fixture + standings (~4 → **2** calls). Real visitors get stats + h2h — and the previously-wasted `/statistics` call now powers a new **Match Stats** section on the match page (possession / shots / on-target / xG / corners / fouls comparison bars in `StatsSection`, self-hiding when the comp doesn't provide the data). `lite` opt added to `fetchMatchDetail`.
@@ -37,7 +37,7 @@
 - Share cards (`StudioCard.tsx`): all 4 templates show After Penalties/AET and a "who won" line (`decidedText`).
 
 **Cost / crawl-health**
-- `apphosting.yaml`: `memoryMiB 512` (halves the dominant min-instance cost). First 512 attempt OOM'd via the heavy sitemap read; that read is now removed, so 512 is back on. **Watch Cloud Run logs for 503 / "connection termination" after deploy**; bump to 1024 if any recur.
+- `apphosting.yaml`: `memoryMiB` = **1024 (final)**. 512 was tried twice to cut the warm-instance cost and OOM'd both times ("connection termination" — first the heavy sitemap, then under normal load). Abandoned. **Do not drop below 1024** without a real memory profile.
 - **Budget lockout no longer 404s**: `config.ts` `fetchAF` serves stale cache (any age) when `DAILY_LIMIT` trips; removed the budget early-return from `matchDetails/competitionDetails/teamDetails` fetchers (kept the per-IP rate limit). Docs updated (`CLAUDE.md`, `lib/serverApi/README.md`, `dailyBudget.ts`).
 
 ## FUNCTIONS — ✅ DEPLOYED 2026-07-01 (`firebase deploy --only functions`)
