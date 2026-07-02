@@ -175,6 +175,26 @@ async function fetchUpstream(path: string, retries: number, delayMs: number): Pr
  */
 const inFlight = new Map<string, Promise<AFCoreResult>>();
 
+/**
+ * Per-instance cooldown set when api-football ITSELF reports its daily/rate
+ * quota exhausted (errors.requests / errors.rateLimit in a 200 body). Our own
+ * 6,800 breaker only bounds OUR spend — the real 7,500 is shared with the
+ * scheduler and PitaCopa, so upstream can be exhausted while our counter still
+ * has headroom. Without this, every render keeps firing upstream calls that
+ * return (billed!) error bodies. During the cooldown fetchAFCore behaves
+ * exactly like a budget lockout: serve stale at any age, no upstream calls.
+ */
+const UPSTREAM_QUOTA_COOLDOWN_MS = 10 * 60_000;
+let upstreamQuotaBlockUntil = 0;
+
+/** True when an api-football error body is a quota/rate error (NOT a plan /
+ *  bad-params error — those are per-request and must stay visible to callers,
+ *  e.g. the standings season loop relies on seeing plan errors). */
+function isQuotaErrorBody(errors: unknown): boolean {
+  if (!errors || typeof errors !== 'object' || Array.isArray(errors)) return false;
+  return Object.keys(errors as object).some(k => k === 'requests' || k.toLowerCase() === 'ratelimit');
+}
+
 const fetchAFCore = reactCache(async (
   path: string,
   ttlSeconds: number,
@@ -184,30 +204,62 @@ const fetchAFCore = reactCache(async (
   const cached = await readCachedAF(path, ttlSeconds);
   if (cached) return { status: cached.status, body: cached.body, source: 'shared-hit' };
 
-  // Hard daily ceiling on the shared api-football quota. When it trips we must
-  // not call upstream — but returning an error here makes detail pages render
-  // 404, which tells Googlebot the URLs are gone and de-indexes them. Instead
-  // serve the last cached copy at ANY age (stale-while-exhausted); only an
-  // endpoint that has never been cached fails. This preserves the upstream
-  // ceiling (no fetchUpstream call → recordUpstreamCall never runs) while
-  // keeping the crawlable result pages alive through a quota lockout.
-  if (await isDailyBudgetExhausted()) {
+  // Hard daily ceiling on the shared api-football quota (or an active upstream
+  // quota cooldown, see above). When either trips we must not call upstream —
+  // but returning an error here makes detail pages render 404, which tells
+  // Googlebot the URLs are gone and de-indexes them. Instead serve the last
+  // cached copy at ANY age (stale-while-exhausted); only an endpoint that has
+  // never been cached fails. This preserves the upstream ceiling (no
+  // fetchUpstream call → recordUpstreamCall never runs) while keeping the
+  // crawlable result pages alive through a quota lockout.
+  if (Date.now() < upstreamQuotaBlockUntil || await isDailyBudgetExhausted()) {
     const stale = await readCachedAF(path, Number.POSITIVE_INFINITY);
     if (stale) return { status: stale.status, body: stale.body, source: 'shared-stale' };
     return { status: 503, body: '{"errors":{"budget":"daily upstream budget exhausted"}}', source: 'budget-exhausted' };
   }
 
   const key = `${path}|${ttlSeconds}|${retries}|${delayMs}`;
+  let result: AFCoreResult;
   const existing = inFlight.get(key);
-  if (existing) return existing;
-
-  const p = fetchUpstream(path, retries, delayMs);
-  inFlight.set(key, p);
-  try {
-    return await p;
-  } finally {
-    inFlight.delete(key);
+  if (existing) {
+    result = await existing;
+  } else {
+    const p = fetchUpstream(path, retries, delayMs);
+    inFlight.set(key, p);
+    try {
+      result = await p;
+    } finally {
+      inFlight.delete(key);
+    }
   }
+
+  // Stale-on-error: upstream failed (HTTP error, or api-football's HTTP-200-
+  // with-errors body — e.g. the REAL shared quota exhausted upstream even
+  // though our own breaker hasn't tripped). Error bodies are never cached, so
+  // without this every fetcher sees "no data" and pages render 404/empty
+  // despite the shared cache holding a perfectly good stale copy. Serve that
+  // instead; endpoints that never succeeded still return the error unchanged
+  // (so per-request plan/param errors keep reaching their callers).
+  if (result.source === 'upstream') {
+    let bad = result.status < 200 || result.status >= 300;
+    if (!bad) {
+      try {
+        const parsed = JSON.parse(result.body) as { errors?: unknown };
+        bad = hasBodyErrors(parsed.errors);
+        if (bad && isQuotaErrorBody(parsed.errors)) {
+          upstreamQuotaBlockUntil = Date.now() + UPSTREAM_QUOTA_COOLDOWN_MS;
+          console.warn(`[fetchAF] upstream quota error — cooling down upstream calls for ${UPSTREAM_QUOTA_COOLDOWN_MS / 60_000} min (this instance)`);
+        }
+      } catch {
+        bad = true; // non-JSON body — treat as an upstream failure
+      }
+    }
+    if (bad) {
+      const stale = await readCachedAF(path, Number.POSITIVE_INFINITY);
+      if (stale) return { status: stale.status, body: stale.body, source: 'shared-stale' };
+    }
+  }
+  return result;
 });
 
 export async function fetchAF(

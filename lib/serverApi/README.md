@@ -66,6 +66,16 @@ on warm instances; see the long comment in `config.ts`). Retries 429 twice with
 exponential back-off; **every network attempt (incl. retries/errors) increments the daily
 budget**, because api-football bills them.
 
+**Stale-on-error (2026-07-02):** when upstream itself fails — an HTTP error, or
+api-football's HTTP-200-with-`errors` body (e.g. the REAL 7,500 quota exhausted upstream
+while our own 6,800 breaker still has headroom) — `fetchAF` serves the last cached copy at
+any age instead of surfacing the error, so pages degrade to stale data rather than
+404/empty. A quota-type error body (`errors.requests` / `errors.rateLimit`) additionally
+arms a **10-min per-instance cooldown** during which fetchAF behaves exactly like a budget
+lockout (no upstream calls at all — they'd just be billed error responses). Per-request
+plan/param errors are NOT masked when nothing was ever cached for the path, so the
+standings season-loop's plan-error detection still works.
+
 ---
 
 ## 3. TTL tiers (defined in `config.ts`)
@@ -202,6 +212,11 @@ Once the shared cache is warm, upstream calls per situation settle to:
 
 ## 9. Changelog of quota optimizations
 
+- **2026-07-02 (b)** — **stale-on-upstream-error + 10-min upstream-quota cooldown** in
+  `fetchAF` (§2): the real shared 7,500 hitting 100% (observed today, mid-World-Cup) used
+  to 404 match pages and empty competition pages because error bodies aren't cached and
+  were returned as-is; now those requests serve stale and stop hammering upstream. Also a
+  compAgg degradation guard: an empty-fixtures multi-group snapshot is never materialized.
 - **2026-07-02** — idle scorers TTL 15 min → **6 h** (`AF_SCORERS_TTL_SECONDS`; hot path
   still 5 min); `/leagues?id` reads at the 7-day stable window (`competitionDetails.ts`,
   `ogData.ts`); **materialized multi-group aggregation** in `compAgg/{code}` Firestore docs

@@ -10,7 +10,10 @@
 
 ## ⚠️ Deploy state
 
-- **WEB — ⏳ PENDING (git push).** Changes on disk since the 2026-07-02 deploy (cost + SEO batch, all 2026-07-02):
+- **WEB — ⏳ PENDING (git push).** New since the cost+SEO deploy (2026-07-02, evening):
+  - **Stale-on-upstream-error + upstream-quota cooldown** (`config.ts`): the real 7,500 quota hit 100% today (WC crawl wave) and, because error bodies aren't cached and were returned as-is, match pages 404'd and competition pages emptied even though stale data existed. `fetchAF` now serves stale (any age) on any upstream failure, and a quota-type error body arms a 10-min per-instance cooldown (no upstream calls, exactly like a budget lockout). README §2 updated.
+  - **compAgg degradation guard** (`competitionDetails.ts`): never materialize a multi-group snapshot whose fixture lists are empty (would freeze an empty page for up to 1h during an outage).
+- **✅ WEB deployed 2026-07-02 (confirmed by user)** — cost + SEO batch below; slugged URLs confirmed working in prod:
   - **Quota TTLs**: idle top-scorers TTL 15 min → **6 h** (`config.ts` `AF_SCORERS_TTL_SECONDS`; hot path still 5 min). `/leagues?id` now read at the **7-day** stable window (`competitionDetails.ts`, `ogData.ts`).
   - **Materialized WC/EURO aggregation** (`lib/serverApi/compAgg.ts`, new collection **`compAgg/{code}`**): multi-group competition renders serve one Firestore doc (0 upstream, 0 afCache reads) while fresh — 2 min hot / 1 h idle, auto-flips to hot near the recorded next kickoff; recompute-on-expiry rewrites it. Closes the cross-instance stampede gap (README §4b).
   - **Slugged match/team URLs** (`lib/slugs.ts`): canonical forms `/en/match/{home}-vs-{away}-{YYYY-MM-DD}-{id}` and `/en/team/{name}-{id}`. Pages parse the trailing id and **308** any other segment (incl. legacy bare ids) to the canonical; canonicals/OG/JSON-LD updated. All internal link emitters now slugged: match page (team links, standings, related rail), team page (match rows), competition page (standings, leaders, fixtures), HomePage (row/hero clicks — `Match.kickoffIso` passthrough added in `types.ts`/`useMatches.ts`), MatchRow team links, Sidebar following, SearchModal, sitemap. OG-image routes parse slugs too.

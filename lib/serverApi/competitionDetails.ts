@@ -679,7 +679,13 @@ export async function fetchCompetitionDetail(code: string): Promise<CompetitionD
 
   // Materialize the expensive multi-group aggregation for the whole fleet
   // (fire-and-forget). Single-group comps stay per-endpoint-cached only.
-  if (isMultiGroup) writeCompAgg(code, result, hot);
+  // Degradation guard: skip the write when the season fixture list came back
+  // empty (upstream outage / quota error with nothing cached) — otherwise an
+  // empty snapshot would be served fleet-wide for up to an hour. A tournament
+  // that's actually multi-group always has fixtures.
+  if (isMultiGroup && (fixtures.upcoming.length > 0 || fixtures.recent.length > 0)) {
+    writeCompAgg(code, result, hot);
+  }
 
   return result;
 }

@@ -10,6 +10,7 @@ const scheduler_1 = require("firebase-functions/v2/scheduler");
 const params_1 = require("firebase-functions/params");
 const apiFootballFetch_1 = require("./apiFootballFetch");
 const aiBrief_1 = require("./aiBrief");
+const indexNow_1 = require("./indexNow");
 const adminInit_1 = require("./adminInit");
 function briefIsInvalid(doc) {
     return !doc.aiBrief || doc.aiBrief === 'No matches scheduled today.' || doc.aiBrief === 'Unable to generate brief right now.';
@@ -17,7 +18,7 @@ function briefIsInvalid(doc) {
 exports.anthropicApiKey = (0, params_1.defineSecret)('ANTHROPIC_API_KEY');
 const db = adminInit_1.getDb;
 exports.scheduledMatchFetch = (0, scheduler_1.onSchedule)({ schedule: 'every 1 minutes', secrets: [apiFootballFetch_1.afApiKey, exports.anthropicApiKey], timeoutSeconds: 120 }, async () => {
-    var _a, _b, _c, _d;
+    var _a, _b, _c, _d, _e;
     const today = new Date().toISOString().slice(0, 10);
     const now = Date.now();
     const ref = db().collection('matchdays').doc(today);
@@ -55,7 +56,26 @@ exports.scheduledMatchFetch = (0, scheduler_1.onSchedule)({ schedule: 'every 1 m
     const existingData = snap.exists ? snap.data() : null;
     const briefResult = await (0, aiBrief_1.generateAiBrief)(docToWrite.competitions, docToWrite.hasLive, existingData && !briefIsInvalid(existingData) ? existingData.aiBrief : null, existingData && !briefIsInvalid(existingData) ? existingData.aiBriefGeneratedAt : 0, exports.anthropicApiKey.value(), existingData === null || existingData === void 0 ? void 0 : existingData.aiBriefStateHash);
     docToWrite = Object.assign(Object.assign({}, docToWrite), { aiBrief: briefResult.brief, aiBriefGeneratedAt: briefResult.generatedAt, aiBriefStateHash: (_d = briefResult.stateHash) !== null && _d !== void 0 ? _d : '' });
+    // ── IndexNow: submit newly finished matches (Bing/Yandex/Seznam/Naver) ──
+    // A match page's content is final at FT — that's when it's worth telling
+    // the participating engines about it. Track what's been pinged per date so
+    // each match is submitted exactly once. Fire-and-forget after the doc write.
+    const FINISHED = new Set(['FT', 'AET', 'PEN']);
+    const prevPinged = (_e = existingData === null || existingData === void 0 ? void 0 : existingData.indexNowPinged) !== null && _e !== void 0 ? _e : [];
+    const newlyFinished = docToWrite.competitions
+        .flatMap(c => c.matches)
+        .filter(m => FINISHED.has(m.status) && !prevPinged.includes(m.id));
+    docToWrite = Object.assign(Object.assign({}, docToWrite), { indexNowPinged: [...prevPinged, ...newlyFinished.map(m => m.id)] });
     await ref.set(docToWrite);
     console.log('[scheduledFetch] wrote ' + today + ' hasLive=' + docToWrite.hasLive + ' comps=' + docToWrite.competitions.length + ' brief=' + !!briefResult.brief);
+    if (newlyFinished.length > 0) {
+        const urls = [
+            ...newlyFinished.map(m => (0, indexNow_1.matchUrl)(m, today)),
+            // The date page's content changed too (new results on it).
+            `https://www.fanaticscores.com/en/${today}`,
+            'https://www.fanaticscores.com/en/today',
+        ];
+        await (0, indexNow_1.pingIndexNow)(urls); // never throws
+    }
 });
 //# sourceMappingURL=scheduledFetch.js.map
