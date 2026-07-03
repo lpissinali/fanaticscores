@@ -9,6 +9,7 @@ import { defineSecret } from 'firebase-functions/params';
 import { afApiKey, fetchMatchday, type MatchdayDoc, type MatchData } from './apiFootballFetch';
 import { generateAiBrief } from './aiBrief';
 import { pingIndexNow, matchUrl } from './indexNow';
+import { generateMatchRecaps, type FinishedPair } from './matchRecap';
 import { getDb } from './adminInit';
 
 function briefIsInvalid(doc: MatchdayDoc): boolean {
@@ -107,6 +108,24 @@ export const scheduledMatchFetch = onSchedule(
         'https://www.fanaticscores.com/en/today',
       ];
       await pingIndexNow(urls); // never throws
+    }
+
+    // ── AI match recaps: unique indexable prose per finished match ─────────
+    // Same trigger as IndexNow (a match newly at FT/AET/PEN) but tracked
+    // separately in `recapGenerated`, since a failed recap must retry on a
+    // later run while the IndexNow ping shouldn't repeat. Capped per run
+    // inside generateMatchRecaps; only successful writes are marked done.
+    const prevRecapped = existingData?.recapGenerated ?? [];
+    const recapPairs: FinishedPair[] = docToWrite.competitions.flatMap(c =>
+      c.matches
+        .filter(m => FINISHED.has(m.status) && !prevRecapped.includes(m.id))
+        .map(m => ({ comp: c, match: m })),
+    );
+    if (recapPairs.length > 0) {
+      const recapped = await generateMatchRecaps(recapPairs, today, afApiKey.value(), anthropicApiKey.value());
+      if (recapped.length > 0) {
+        await ref.update({ recapGenerated: [...prevRecapped, ...recapped] });
+      }
     }
   }
 );

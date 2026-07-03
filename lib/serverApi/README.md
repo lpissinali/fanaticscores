@@ -171,7 +171,15 @@ decoupling: the highest-traffic pages cost no quota and stay up even when the bu
   - future date → every 2 h · past date → every 24 h (30 min on error)
 - Each fetch is **one** `/fixtures?date=YYYY-MM-DD&timezone=UTC` call (all leagues at once),
   then writes the matchday doc + an AI brief (Claude Haiku, rate-limited to 5 min).
-- **Effective volume: ~48/day idle, up to ~150 on busy live days.**
+- **AI match recaps (2026-07-03, `functions/src/matchRecap.ts`):** when a match newly flips
+  to FT/AET/PEN, the scheduler generates a 2–3 sentence factual recap (Haiku) and writes it
+  to `matchRecaps/{matchId}` — one `/fixtures/events` call + one Haiku call per match, once
+  ever, capped at 8/run (`recapGenerated` tracking in the matchday doc; failures retry).
+  The events response is also pre-warmed into `afCache`, so the WC/EURO recompute finds
+  finished-match events already cached. The match page renders the recap ("Match Report")
+  and uses it as the meta description — unique indexable prose per match.
+- **Effective volume: ~48/day idle, up to ~150 on busy live days** (+1 events call per
+  finished match for recaps — a few dozen/day, scheduler-side).
 - **Important:** the scheduler does NOT pass through `fetchAF`, so it does **not** count
   against the 6,800 web budget — but it DOES count against the real 7,500 api-football quota.
   That's what the headroom in §1 protects.
@@ -209,11 +217,16 @@ Once the shared cache is warm, upstream calls per situation settle to:
 | `rateLimits` | `rateLimit.ts` | Per-IP/hour request counters (TTL-expirable) |
 | `matchdays/{date}` | scheduler (`functions/`) | Pre-rendered fixtures + AI brief for date/today pages (+ `indexNowPinged` match-id list) |
 | `compAgg/{code}` | `compAgg.ts` (web tier) | Materialized multi-group competition aggregation (§4b) |
+| `matchRecaps/{matchId}` | scheduler (`functions/src/matchRecap.ts`) | Per-match AI recap; match page reads via `lib/serverApi/matchRecap.ts` (§6) |
 
 ---
 
 ## 9. Changelog of quota optimizations
 
+- **2026-07-03 (b)** — **per-match AI recaps** (§6): scheduler generates a factual 2–3
+  sentence recap at FT (1 events call + 1 Haiku call per match, once), stored in
+  `matchRecaps/{matchId}`; match page renders it and uses it as the meta description.
+  Events pre-warmed into `afCache` as a side effect.
 - **2026-07-03** — **crawl TTLs** (`crawler.ts`): bot renders keep the full content but
   read at longer windows — team squads 24h→7d and team fixture lists 6h→24h for bots
   (`fetchTeamDetail({crawl})`), match-page standings skip the hot 5-min override for bots,

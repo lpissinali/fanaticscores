@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { notFound, permanentRedirect } from 'next/navigation';
 import { isCrawler } from '@/lib/serverApi/crawler';
 import { fetchMatchDetail, fetchRelatedFixtures } from '@/lib/serverApi/matchDetails';
+import { getMatchRecap } from '@/lib/serverApi/matchRecap';
 import { matchPath, teamPath, extractIdFromSlug, safeDecode } from '@/lib/slugs';
 import type { MatchDetailData, MatchEvent, MatchStats, PenaltyKick, StandingRow, RelatedFixture } from '@/lib/serverApi/matchDetails';
 import Sidebar from '@/src/components/layout/Sidebar/Sidebar';
@@ -29,7 +30,11 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   if (!data) return { title: 'Match' };
   const score = data.home.score !== null && data.away.score !== null ? `${data.home.score}–${data.away.score}` : 'vs';
   const title = `${data.home.name} ${score} ${data.away.name} — ${data.competition}`;
-  const description = `Match details for ${data.home.name} vs ${data.away.name} in ${data.competition}${data.venue ? ` at ${data.venue}` : ''}.`;
+  // Prefer the AI recap as the description — a unique, factual SERP snippet
+  // per match instead of the same boilerplate on every page.
+  const recap = await getMatchRecap(matchId);
+  const description = recap?.recap
+    ?? `Match details for ${data.home.name} vs ${data.away.name} in ${data.competition}${data.venue ? ` at ${data.venue}` : ''}.`;
   // Canonical is always the slugged form, whatever segment was requested.
   const url = matchPath(matchId, data.home.name, data.away.name, data.kickoff);
   return { title, description, alternates: { canonical: url }, openGraph: { title, description, url }, twitter: { title, description } };
@@ -427,6 +432,18 @@ function RelatedFixturesRail({ fixtures, compCode, compName }: { fixtures: Relat
   );
 }
 
+// Short factual AI recap (functions/src/matchRecap.ts) — unique indexable
+// prose per finished match; renders nothing until the scheduler writes it.
+function RecapSection({ recap }: { recap: string | null }) {
+  if (!recap) return null;
+  return (
+    <div className={styles.section}>
+      <h2 className={styles.sectionTitle}>Match Report</h2>
+      <p style={{ fontSize: 14, lineHeight: 1.7, color: 'var(--text-dim)', margin: 0 }}>{recap}</p>
+    </div>
+  );
+}
+
 function InfoCard({ d }: { d: MatchDetailData }) {
   if (!d.venue && !d.referee && !d.stage) return null;
   return (
@@ -456,9 +473,11 @@ export default async function MatchPage({ params }: Props) {
 
   const matchTitle = `${d.home.short || d.home.name} vs ${d.away.short || d.away.name}`;
 
-  const relatedFixtures = d.compCode
-    ? await fetchRelatedFixtures(d.compCode, matchId)
-    : [];
+  const [relatedFixtures, recapDoc] = await Promise.all([
+    d.compCode ? fetchRelatedFixtures(d.compCode, matchId) : Promise.resolve([]),
+    getMatchRecap(matchId),
+  ]);
+  const recap = recapDoc?.recap ?? null;
 
   const hasScore = d.home.score !== null && d.away.score !== null;
   const scoreStr = hasScore ? `${d.home.score}–${d.away.score}` : null;
@@ -466,9 +485,9 @@ export default async function MatchPage({ params }: Props) {
     d.status === 'POSTPONED' ? 'https://schema.org/EventPostponed' :
     d.status === 'CANCELLED' ? 'https://schema.org/EventCancelled' :
                                'https://schema.org/EventScheduled';
-  const matchDescription = hasScore
+  const matchDescription = recap ?? (hasScore
     ? `${d.home.name} ${scoreStr} ${d.away.name} — ${d.competition}${d.venue ? ` at ${d.venue}` : ''}.`
-    : `${d.home.name} vs ${d.away.name} in ${d.competition}${d.venue ? ` at ${d.venue}` : ''}.`;
+    : `${d.home.name} vs ${d.away.name} in ${d.competition}${d.venue ? ` at ${d.venue}` : ''}.`);
 
   const homeTeamLd = { '@type': 'SportsTeam', name: d.home.name, ...(d.home.crest ? { logo: d.home.crest } : {}) };
   const awayTeamLd = { '@type': 'SportsTeam', name: d.away.name, ...(d.away.crest ? { logo: d.away.crest } : {}) };
@@ -580,6 +599,7 @@ export default async function MatchPage({ params }: Props) {
           <Sidebar locale="en" />
           <main className={styles.main}>
             <ScoreHeader d={d} matchId={matchId} />
+            <RecapSection recap={recap} />
             <EventsSection events={d.events} shootout={d.shootout} penalty={d.penalty} />
             <StatsSection stats={d.stats} />
             <H2HSection d={d} />
@@ -606,6 +626,7 @@ export default async function MatchPage({ params }: Props) {
           </div>
           <div className="scroll" style={{ padding: '16px 16px 40px' }}>
             <MobMatchCard d={d} matchId={matchId} />
+            <RecapSection recap={recap} />
             <EventsSection events={d.events} shootout={d.shootout} penalty={d.penalty} />
             <StatsSection stats={d.stats} />
             <H2HSection d={d} />

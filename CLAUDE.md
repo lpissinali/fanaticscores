@@ -24,6 +24,7 @@ cache, plus a per-minute Cloud Function scheduler.
 | Materialized WC/EURO aggregation | `lib/serverApi/compAgg.ts` | collection `compAgg` — multi-group comp pages read one doc (README §4b) |
 | SEO slug helpers | `lib/slugs.ts` | `matchPath`/`teamPath`/`extractIdFromSlug`; bare-id URLs 308 to slugged form |
 | IndexNow pings | `functions/src/indexNow.ts` | key file `public/<key>.txt`; scheduler pings newly finished matches |
+| AI match recaps | `functions/src/matchRecap.ts` (write), `lib/serverApi/matchRecap.ts` (read) | collection `matchRecaps` — unique prose per finished match, also the meta description |
 | Date/today data (no upstream) | `lib/serverApi/matchdayDoc.ts` | reads `matchdays/{date}` Firestore doc |
 | Scheduler (writes matchday docs) | `functions/src/scheduledFetch.ts`, `apiFootballFetch.ts` | runs every 1 min, self-throttled |
 | Pages | `app/en/{today,[date],match/[matchId],team/[teamId],competition/[compCode]}/` | detail pages + their `opengraph-image.tsx` |
