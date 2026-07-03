@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import { notFound, permanentRedirect } from 'next/navigation';
-import { headers } from 'next/headers';
+import { isCrawler } from '@/lib/serverApi/crawler';
 import { fetchMatchDetail, fetchRelatedFixtures } from '@/lib/serverApi/matchDetails';
 import { matchPath, teamPath, extractIdFromSlug, safeDecode } from '@/lib/slugs';
 import type { MatchDetailData, MatchEvent, MatchStats, PenaltyKick, StandingRow, RelatedFixture } from '@/lib/serverApi/matchDetails';
@@ -16,14 +16,10 @@ import Link from 'next/link';
 
 interface Props { params: Promise<{ matchId: string }> }
 
-// Known crawler user-agents. For these we serve the page WITHOUT the h2h/stats
-// enrichment (not indexable content) so each crawled match page spends fewer
-// api-football calls — the crawler walking the match graph is the main quota
-// spender, and the sitemap now exposes far more match pages.
-async function isCrawler(): Promise<boolean> {
-  const ua = (await headers()).get('user-agent') ?? '';
-  return /bot|crawl|spider|slurp|bingpreview|facebookexternalhit|slackbot|whatsapp|telegrambot|discordbot|embedly|pinterest/i.test(ua);
-}
+// Crawlers (isCrawler, shared in lib/serverApi/crawler.ts) get the page
+// WITHOUT the h2h/stats enrichment (not indexable content) and with idle-TTL
+// standings, so each crawled match page spends fewer api-football calls — the
+// crawler walking the match graph is the main quota spender.
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { matchId: segment } = await params;

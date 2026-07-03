@@ -559,7 +559,7 @@ function buildScorersFromEvents(
 
 // ── Public entry point ────────────────────────────────────────────────────────
 
-export async function fetchCompetitionDetail(code: string): Promise<CompetitionDetailData | null> {
+export async function fetchCompetitionDetail(code: string, opts?: { crawl?: boolean }): Promise<CompetitionDetailData | null> {
   const leagueId = COMP_CODE_TO_LEAGUE_ID[code];
   if (!leagueId) return null;
 
@@ -606,7 +606,13 @@ export async function fetchCompetitionDetail(code: string): Promise<CompetitionD
     fixtures0 = await fetchFixtures(leagueId, seasonYear, isCup);
   }
 
-  const hot = isCompHot(fixtures0);
+  // Crawl mode (bots): same content, idle TTLs — a bot doesn't need 2–5-min
+  // freshness, so its render skips the hot re-reads entirely. Multi-group
+  // comps IGNORE the flag: their result is materialized into the shared
+  // compAgg doc that humans also read, and a bot-triggered recompute must not
+  // write a doc computed (and freshness-stamped) at idle windows during a
+  // live tournament window.
+  const hot = isCompHot(fixtures0) && (isMultiGroup || !opts?.crawl);
 
   // ── Hot re-read ──────────────────────────────────────────────────────────────────────────────
   let fixtures: { upcoming: CompFixture[]; recent: CompFixture[] };

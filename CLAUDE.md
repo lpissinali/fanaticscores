@@ -17,7 +17,7 @@ cache, plus a per-minute Cloud Function scheduler.
 |---|---|---|
 | api-football fetch + cache + budget + TTLs | `lib/serverApi/config.ts` | `fetchAF()` — the one chokepoint all upstream calls pass through |
 | Shared Firestore response cache | `lib/serverApi/sharedCache.ts` | collection `afCache` |
-| Daily quota breaker | `lib/serverApi/dailyBudget.ts` | `DAILY_LIMIT = 6800`; counter `afDaily/{date}` |
+| Daily quota breaker | `lib/serverApi/dailyBudget.ts` | `DAILY_LIMIT = 6000`; counter `afDaily/{date}` |
 | Per-IP rate limit | `lib/serverApi/rateLimit.ts` | `LIMIT = 1000`/IP/hour; collection `rateLimits` |
 | Match / team / competition data | `lib/serverApi/matchDetails.ts`, `teamDetails.ts`, `competitionDetails.ts` | page data fetchers |
 | Lightweight OG-image data | `lib/serverApi/ogData.ts` | minimal fetchers for `opengraph-image.tsx` routes |
@@ -32,7 +32,7 @@ cache, plus a per-minute Cloud Function scheduler.
 ## Quick facts
 
 - **Date/`today` pages cost 0 api-football quota** — they read Firestore docs the scheduler writes.
-- **When the daily budget (6,800) trips, `fetchAF()` serves stale cache** (any age) instead of calling upstream, so already-crawled detail pages stay up (200) for Googlebot rather than 404ing. Only a page whose endpoints were never cached fails. Date pages stay up regardless.
+- **When the daily budget (6,000) trips, `fetchAF()` serves stale cache** (any age) instead of calling upstream, so already-crawled detail pages stay up (200) for Googlebot rather than 404ing. Only a page whose endpoints were never cached fails. Date pages stay up regardless.
 - **When api-football's REAL quota (7,500, shared) is exhausted upstream**, `fetchAF()` also serves stale (stale-on-error) and arms a 10-min per-instance cooldown so renders stop firing billed error calls. See README §2.
 - Caching layers: shared Firestore cache → React per-request memo → per-instance single-flight. See the README.
 - To clear a quota lockout: set `afDaily/{today-UTC}.count = 0` in Firestore.

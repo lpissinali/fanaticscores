@@ -20,12 +20,14 @@ api-football quota goes.
 
 - **One api-football key** is shared between **FanaticScores** and **PitaCopa**.
 - Plan quota: **7,500 requests/day**, resets at **00:00 UTC**.
-- FanaticScores' web tier is hard-capped at **`DAILY_LIMIT = 6,800`** (`dailyBudget.ts`).
-- The remaining ~700 is headroom for:
+- FanaticScores' web tier is hard-capped at **`DAILY_LIMIT = 6,000`** (`dailyBudget.ts`;
+  lowered from 6,800 on 2026-07-03 — mid-WC the overnight crawl wave ate the whole web
+  budget by ~06:00 UTC and PitaCopa needs guaranteed headroom on WC match nights).
+- The remaining ~1,500 is headroom for:
   - the **scheduler** Cloud Function (self-throttled to ~50–150/day, see §6), and
   - **PitaCopa** (own server, own cache; a few hundred on match days).
 
-When the web tier crosses 6,800 in a UTC day, `fetchAF()` stops calling upstream and
+When the web tier crosses `DAILY_LIMIT` in a UTC day, `fetchAF()` stops calling upstream and
 instead **serves the last cached copy of each endpoint at any age** (stale-while-
 exhausted) until the next reset — so already-crawled detail pages keep returning 200
 for Googlebot rather than 404ing (a 404 would de-index them). Only a detail page whose
@@ -212,6 +214,14 @@ Once the shared cache is warm, upstream calls per situation settle to:
 
 ## 9. Changelog of quota optimizations
 
+- **2026-07-03** — **crawl TTLs** (`crawler.ts`): bot renders keep the full content but
+  read at longer windows — team squads 24h→7d and team fixture lists 6h→24h for bots
+  (`fetchTeamDetail({crawl})`), match-page standings skip the hot 5-min override for bots,
+  single-group competition pages skip hot re-reads for bots (`fetchCompetitionDetail({crawl})`;
+  multi-group ignores the flag so a bot recompute can't write an idle-TTL compAgg doc during
+  a live window). **`DAILY_LIMIT` 6,800 → 6,000** to guarantee PitaCopa headroom on WC nights.
+  Context: the overnight WC crawl wave (post-slug-migration re-crawl of every match/team URL)
+  hit the breaker by ~06:00 UTC (shared quota at 87% by 08:00).
 - **2026-07-02 (b)** — **stale-on-upstream-error + 10-min upstream-quota cooldown** in
   `fetchAF` (§2): the real shared 7,500 hitting 100% (observed today, mid-World-Cup) used
   to 404 match pages and empty competition pages because error bodies aren't cached and
@@ -251,9 +261,9 @@ Once the shared cache is warm, upstream calls per situation settle to:
   page with zero data *and* no blurb now emits `noindex,follow`; past date pages with no
   matches emit `noindex,follow`; and the sitemap only lists date pages whose matchday doc
   actually has fixtures.
-- **If the daily count still exceeds 6,800** after these changes, `DAILY_LIMIT` can be
-  raised toward **7,200** (leave ≥300 headroom for scheduler + PitaCopa under the 7,500 hard
-  cap).
+- **`DAILY_LIMIT` is set conservatively (6,000) for the World Cup.** After the tournament
+  (or once the crawl-TTL savings are confirmed in `[af-upstream]`), it can go back toward
+  6,800–7,200 — always leaving real headroom for scheduler + PitaCopa under the 7,500 cap.
 
 ---
 

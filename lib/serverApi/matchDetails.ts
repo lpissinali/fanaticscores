@@ -450,7 +450,9 @@ export async function fetchMatchDetail(matchId: string, opts?: { lite?: boolean 
     lite ? Promise.resolve(null) : fetchStats(matchId, homeId, isLive, FINISHED_SHORTS.has(f.fixture.status.short)),
     lite ? Promise.resolve(null) : fetchH2H(homeId, awayId),
     compType === 'LEAGUE'
-      ? fetchStandings(compCode, inWindow ? AF_HOT_TTL_SECONDS : undefined)
+      // Bots don't need 5-min-fresh standings — skip the hot override for
+      // them so a crawl during a live window reads the idle 1-h cache.
+      ? fetchStandings(compCode, inWindow && !lite ? AF_HOT_TTL_SECONDS : undefined)
       : Promise.resolve([] as StandingRow[]),
   ]);
 

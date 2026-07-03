@@ -8,6 +8,7 @@ import type { Metadata } from 'next';
 import { notFound, permanentRedirect } from 'next/navigation';
 import Link from 'next/link';
 import { fetchTeamDetail } from '@/lib/serverApi/teamDetails';
+import { isCrawler } from '@/lib/serverApi/crawler';
 import { matchPath, teamPath, extractIdFromSlug, safeDecode } from '@/lib/slugs';
 import type { TeamDetailData, TeamInfo, TeamPlayer, TeamMatch } from '@/lib/serverApi/teamDetails';
 import Sidebar from '@/src/components/layout/Sidebar/Sidebar';
@@ -27,7 +28,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { teamId: segment } = await params;
   const teamId = extractIdFromSlug(segment);
   if (!teamId) return { title: 'Team' };
-  const data = await fetchTeamDetail(teamId);
+  const data = await fetchTeamDetail(teamId, { crawl: await isCrawler() });
   if (!data) return { title: 'Team' };
   const title = `${data.info.name} — Results & Squad`;
   const desc  = `Fixtures, results and squad for ${data.info.name}${data.info.venue ? `, based at ${data.info.venue}` : ''}.`;
@@ -249,7 +250,7 @@ export default async function TeamPage({ params }: Props) {
   const { teamId: segment } = await params;
   const teamId = extractIdFromSlug(segment);
   if (!teamId) notFound();
-  const data = await fetchTeamDetail(teamId);
+  const data = await fetchTeamDetail(teamId, { crawl: await isCrawler() });
   if (!data) notFound();
   const d = data as TeamDetailData;
 

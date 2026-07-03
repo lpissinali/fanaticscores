@@ -36,10 +36,13 @@ import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 
 /**
  * Max upstream api-football calls FanaticScores' web tier may make per UTC
- * day. Leaves ~2,000 of the 7,500 quota for the scheduler (≤1,440) and
- * PitaCopa's World Cup proxy (a few hundred on match days).
+ * day. Lowered 6,800 → 6,000 on 2026-07-03 (mid-World-Cup): the overnight WC
+ * crawl wave was eating the whole web budget by ~06:00 UTC, and PitaCopa needs
+ * guaranteed headroom on WC match nights. Leaves ~1,500 of the 7,500 for the
+ * scheduler (~50–150/day) + PitaCopa (a few hundred on match days). Can go
+ * back up after the tournament / once the crawl-TTL savings are confirmed.
  */
-const DAILY_LIMIT = 6800;
+const DAILY_LIMIT = 6000;
 
 /** How long one instance trusts its last exhausted-check, in ms. */
 const CHECK_TTL_MS = 60_000;

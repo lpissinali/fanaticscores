@@ -102,10 +102,12 @@ async function fetchTeamInfo(teamId: string): Promise<{ team: AFTeam; venue: AFV
   } catch { return null; }
 }
 
-async function fetchSquad(teamId: string): Promise<TeamPlayer[]> {
+async function fetchSquad(teamId: string, crawl: boolean): Promise<TeamPlayer[]> {
   try {
-    // Squads change on transfers/injury-list updates — daily is plenty fresh.
-    const res  = await fetchAF(`/players/squads?team=${teamId}`, AF_SLOW_TTL_SECONDS);
+    // Squads change on transfers/injury-list updates — daily is plenty fresh
+    // for humans; crawlers accept week-old (same content, cheaper re-crawls:
+    // ~500 sitemap teams × 1 squad call/day was real budget).
+    const res  = await fetchAF(`/players/squads?team=${teamId}`, crawl ? AF_STABLE_TTL_SECONDS : AF_SLOW_TTL_SECONDS);
     if (!res.ok) return [];
     const json = await res.json() as { response: Array<{ players: AFSquadPlayer[] }>; errors: unknown };
     if (hasBodyErrors(json.errors)) return [];
@@ -115,13 +117,15 @@ async function fetchSquad(teamId: string): Promise<TeamPlayer[]> {
   } catch { return []; }
 }
 
-async function fetchFixtures(teamId: string): Promise<{ recent: TeamMatch[]; upcoming: TeamMatch[] }> {
+async function fetchFixtures(teamId: string, crawl: boolean): Promise<{ recent: TeamMatch[]; upcoming: TeamMatch[] }> {
   try {
     // Fixture lists move only when a match finishes or gets (re)scheduled;
-    // 6h staleness on a team page is an acceptable trade for crawl cost.
+    // 6h staleness on a team page is an acceptable trade for crawl cost —
+    // and crawlers accept 24h (2 calls × ~500 teams × 4/day was real budget).
+    const ttl = crawl ? AF_SLOW_TTL_SECONDS : AF_TEAM_FIXTURES_TTL_SECONDS;
     const [lastRes, nextRes] = await Promise.all([
-      fetchAF(`/fixtures?team=${teamId}&last=6`, AF_TEAM_FIXTURES_TTL_SECONDS),
-      fetchAF(`/fixtures?team=${teamId}&next=5`, AF_TEAM_FIXTURES_TTL_SECONDS),
+      fetchAF(`/fixtures?team=${teamId}&last=6`, ttl),
+      fetchAF(`/fixtures?team=${teamId}&next=5`, ttl),
     ]);
     const recent: TeamMatch[] = [];
     const upcoming: TeamMatch[] = [];
@@ -143,7 +147,7 @@ async function fetchFixtures(teamId: string): Promise<{ recent: TeamMatch[]; upc
 
 // ── Public entry point ────────────────────────────────────────────────────────
 
-export async function fetchTeamDetail(teamId: string): Promise<TeamDetailData | null> {
+export async function fetchTeamDetail(teamId: string, opts?: { crawl?: boolean }): Promise<TeamDetailData | null> {
   // Behavioral rate limit: deny enumeration scrapers before spending any
   // api-football quota. Over-limit looks identical to "team not found" (→ 404).
   if (await isRateLimited()) return null;
@@ -151,10 +155,13 @@ export async function fetchTeamDetail(teamId: string): Promise<TeamDetailData | 
   // ceiling still holds — fetchAF makes no upstream call — but team pages stay
   // up for crawlers instead of 404ing).
 
+  // Crawl mode (bots): same content, longer read windows — see crawler.ts.
+  const crawl = opts?.crawl ?? false;
+
   const [teamData, squad, fixtures] = await Promise.all([
     fetchTeamInfo(teamId),
-    fetchSquad(teamId),
-    fetchFixtures(teamId),
+    fetchSquad(teamId, crawl),
+    fetchFixtures(teamId, crawl),
   ]);
   if (!teamData) return null;
 

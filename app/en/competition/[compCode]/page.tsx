@@ -7,6 +7,7 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { fetchCompetitionDetail } from '@/lib/serverApi/competitionDetails';
+import { isCrawler } from '@/lib/serverApi/crawler';
 import type { CompetitionDetailData, CompInfo, CompStandingGroup, CompScorer, CompFixture } from '@/lib/serverApi/competitionDetails';
 import Sidebar from '@/src/components/layout/Sidebar/Sidebar';
 import Footer from '@/src/components/layout/Footer/Footer';
@@ -25,7 +26,7 @@ interface Props { params: Promise<{ compCode: string }> }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { compCode } = await params;
-  const data = await fetchCompetitionDetail(compCode);
+  const data = await fetchCompetitionDetail(compCode, { crawl: await isCrawler() });
   if (!data) return { title: 'Competition' };
   const title = `${data.info.name} Scores, Results & Standings`;
   const description = `Live standings, upcoming fixtures and top scorers for ${data.info.name} ${data.info.season?.startDate?.slice(0,4) ?? ''}.`;
@@ -397,7 +398,7 @@ const LEAGUE_BLURBS: Record<string, string> = {
 
 export default async function CompetitionPage({ params }: Props) {
   const { compCode } = await params;
-  const data = await fetchCompetitionDetail(compCode);
+  const data = await fetchCompetitionDetail(compCode, { crawl: await isCrawler() });
   if (!data) notFound();
   const d = data as CompetitionDetailData;
 

@@ -10,17 +10,24 @@
 
 ## ⚠️ Deploy state
 
-- **WEB — ⏳ PENDING (git push).** New since the cost+SEO deploy (2026-07-02, evening):
+- **WEB — ⏳ PENDING (git push).** 2026-07-03 crawl-burn batch (WC nights were eating the whole budget by ~06:00 UTC; shared quota at 87% by 08:00):
+  - **Crawl TTLs** (`lib/serverApi/crawler.ts` — shared `isCrawler`, match page's local copy removed): bots get the SAME content at longer read windows. Team pages for bots: squads 24h→7d, fixture lists 6h→24h (`fetchTeamDetail({crawl})`). Match pages for bots: standings skip the hot 5-min override. Single-group competition pages for bots: skip hot re-reads + scorers at idle 6h (`fetchCompetitionDetail({crawl})`; multi-group deliberately ignores the flag so a bot recompute can't stamp an idle-TTL compAgg doc during a live window).
+  - **`DAILY_LIMIT` 6,800 → 6,000** (`dailyBudget.ts`) — guarantees ~1,500/day for scheduler + PitaCopa on WC nights. Revisit upward after the tournament.
+- **FUNCTIONS — no changes since 2026-07-02 deploy.**
+
+Previously: everything below deployed & confirmed 2026-07-02 (web push + `firebase deploy --only functions`).
+
+- **✅ WEB deployed 2026-07-02 (evening hotfix)**:
   - **Stale-on-upstream-error + upstream-quota cooldown** (`config.ts`): the real 7,500 quota hit 100% today (WC crawl wave) and, because error bodies aren't cached and were returned as-is, match pages 404'd and competition pages emptied even though stale data existed. `fetchAF` now serves stale (any age) on any upstream failure, and a quota-type error body arms a 10-min per-instance cooldown (no upstream calls, exactly like a budget lockout). README §2 updated.
   - **compAgg degradation guard** (`competitionDetails.ts`): never materialize a multi-group snapshot whose fixture lists are empty (would freeze an empty page for up to 1h during an outage).
-- **✅ WEB deployed 2026-07-02 (confirmed by user)** — cost + SEO batch below; slugged URLs confirmed working in prod:
+- **✅ WEB deployed 2026-07-02** — cost + SEO batch below; slugged URLs confirmed working in prod:
   - **Quota TTLs**: idle top-scorers TTL 15 min → **6 h** (`config.ts` `AF_SCORERS_TTL_SECONDS`; hot path still 5 min). `/leagues?id` now read at the **7-day** stable window (`competitionDetails.ts`, `ogData.ts`).
   - **Materialized WC/EURO aggregation** (`lib/serverApi/compAgg.ts`, new collection **`compAgg/{code}`**): multi-group competition renders serve one Firestore doc (0 upstream, 0 afCache reads) while fresh — 2 min hot / 1 h idle, auto-flips to hot near the recorded next kickoff; recompute-on-expiry rewrites it. Closes the cross-instance stampede gap (README §4b).
   - **Slugged match/team URLs** (`lib/slugs.ts`): canonical forms `/en/match/{home}-vs-{away}-{YYYY-MM-DD}-{id}` and `/en/team/{name}-{id}`. Pages parse the trailing id and **308** any other segment (incl. legacy bare ids) to the canonical; canonicals/OG/JSON-LD updated. All internal link emitters now slugged: match page (team links, standings, related rail), team page (match rows), competition page (standings, leaders, fixtures), HomePage (row/hero clicks — `Match.kickoffIso` passthrough added in `types.ts`/`useMatches.ts`), MatchRow team links, Sidebar following, SearchModal, sitemap. OG-image routes parse slugs too.
   - **Thin-page noindex**: competition pages with zero data AND no `LEAGUE_BLURBS` entry → `noindex,follow`; past date pages with no matchday doc / zero matches → `noindex,follow`.
   - **Sitemap**: team + match entries now slugged; date entries only for the last-30-days dates whose matchday doc actually has fixtures (was a blind 90-day list). **Resubmit sitemap in Search Console after this deploys.**
   - **IndexNow key file** `public/a7f4c9e2b8d1463f9c0e5a2d7b6f8134.txt` (must be live before the functions ping matters).
-- **FUNCTIONS — ⏳ PENDING** (`firebase deploy --only functions`):
+- **✅ FUNCTIONS deployed 2026-07-02**:
   - **IndexNow pings** (`functions/src/indexNow.ts`, wired in `scheduledFetch.ts`): after writing the matchday doc, newly finished (FT/AET/PEN) matches' slugged URLs + the date page are POSTed to api.indexnow.org; pinged ids tracked per doc in `indexNowPinged` (type added in `apiFootballFetch.ts`). Fire-and-forget, never fails the run.
 - Previous batch (memory 1024 revert, stale-fixture guard, `[af-upstream]` log, crawler-lite match pages, AdSense meta) — **✅ deployed, confirmed by user 2026-07-02**; sitemap resubmitted.
 
@@ -63,6 +70,7 @@
 ## Open / follow-ups
 
 - **After the slug deploy**: resubmit the sitemap again (URLs changed shape); expect a wave of 308s in GSC as Google re-crawls bare-id URLs — that's the migration working, don't panic-validate. Verify `https://www.fanaticscores.com/a7f4c9e2b8d1463f9c0e5a2d7b6f8134.txt` serves the key, then check the first `[indexNow]` log lines after a match finishes.
+- **2026-07-03 observed:** breaker tripped ~06:00 UTC after overnight WC crawl wave; WC page then served frozen cache (a finished match showed LIVE with a stale score — that's the documented degraded mode; the >3.5h stale-fixture guard only catches matches whose *kickoff* is >3.5h past). Today page stayed correct (scheduler path). Self-heals at 00:00 UTC.
 - **Watch `[af-upstream]` categories** a few days after deploy — `topscorers` and `leagues` volumes should drop sharply (TTL changes), `events`/`fixtures-list` bursts should flatten once `compAgg` docs exist. If the daily count still approaches 6,800, next levers: `lite` for team/competition bot renders (deliberately deferred — scorers/squads are indexable content), or raise `DAILY_LIMIT` toward 7,200.
 - Watch **Pages** (Indexed vs "Crawled/Discovered – not indexed") and **Crawl stats** (404/5xx should flatten now that quota-trips serve stale cache instead of 404).
 - **Short-term watch:** Cloud Run logs for 503 / "connection termination" (running at 512 MiB again). If any recur, bump `apphosting.yaml` `memoryMiB` back to 1024.
