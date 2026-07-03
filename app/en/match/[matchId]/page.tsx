@@ -434,6 +434,17 @@ function RelatedFixturesRail({ fixtures, compCode, compName }: { fixtures: Relat
 
 // Short factual AI recap (functions/src/matchRecap.ts) — unique indexable
 // prose per finished match; renders nothing until the scheduler writes it.
+// Desktop: card in the right rail. Mobile (no rail): inline section.
+function RecapCard({ recap }: { recap: string | null }) {
+  if (!recap) return null;
+  return (
+    <div className={styles.infoCard}>
+      <div className={styles.infoTitle}>Match Report</div>
+      <p style={{ fontSize: 13, lineHeight: 1.7, color: 'var(--text-dim)', margin: 0 }}>{recap}</p>
+    </div>
+  );
+}
+
 function RecapSection({ recap }: { recap: string | null }) {
   if (!recap) return null;
   return (
@@ -599,7 +610,6 @@ export default async function MatchPage({ params }: Props) {
           <Sidebar locale="en" />
           <main className={styles.main}>
             <ScoreHeader d={d} matchId={matchId} />
-            <RecapSection recap={recap} />
             <EventsSection events={d.events} shootout={d.shootout} penalty={d.penalty} />
             <StatsSection stats={d.stats} />
             <H2HSection d={d} />
@@ -608,6 +618,7 @@ export default async function MatchPage({ params }: Props) {
           </main>
           <aside className={styles.rail}>
             <RailPromo locale="en" />
+            <RecapCard recap={recap} />
             <InfoCard d={d} />
             <RelatedFixturesRail fixtures={relatedFixtures} compCode={d.compCode} compName={d.competition} />
           </aside>

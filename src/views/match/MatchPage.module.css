@@ -22,7 +22,9 @@
   padding: 28px 32px 60px;
 }
 .rail {
-  width: var(--right-rail-width);
+  /* Wider than the global 280px rail: this rail carries the Match Report
+     prose card, which needs more line length to read comfortably. */
+  width: 320px;
   flex-shrink: 0;
   padding: 28px 20px 60px;
   border-left: 1px solid var(--border);

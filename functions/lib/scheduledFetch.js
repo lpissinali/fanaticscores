@@ -11,6 +11,7 @@ const params_1 = require("firebase-functions/params");
 const apiFootballFetch_1 = require("./apiFootballFetch");
 const aiBrief_1 = require("./aiBrief");
 const indexNow_1 = require("./indexNow");
+const matchRecap_1 = require("./matchRecap");
 const adminInit_1 = require("./adminInit");
 function briefIsInvalid(doc) {
     return !doc.aiBrief || doc.aiBrief === 'No matches scheduled today.' || doc.aiBrief === 'Unable to generate brief right now.';
@@ -18,7 +19,7 @@ function briefIsInvalid(doc) {
 exports.anthropicApiKey = (0, params_1.defineSecret)('ANTHROPIC_API_KEY');
 const db = adminInit_1.getDb;
 exports.scheduledMatchFetch = (0, scheduler_1.onSchedule)({ schedule: 'every 1 minutes', secrets: [apiFootballFetch_1.afApiKey, exports.anthropicApiKey], timeoutSeconds: 120 }, async () => {
-    var _a, _b, _c, _d, _e;
+    var _a, _b, _c, _d, _e, _f;
     const today = new Date().toISOString().slice(0, 10);
     const now = Date.now();
     const ref = db().collection('matchdays').doc(today);
@@ -76,6 +77,21 @@ exports.scheduledMatchFetch = (0, scheduler_1.onSchedule)({ schedule: 'every 1 m
             'https://www.fanaticscores.com/en/today',
         ];
         await (0, indexNow_1.pingIndexNow)(urls); // never throws
+    }
+    // ── AI match recaps: unique indexable prose per finished match ─────────
+    // Same trigger as IndexNow (a match newly at FT/AET/PEN) but tracked
+    // separately in `recapGenerated`, since a failed recap must retry on a
+    // later run while the IndexNow ping shouldn't repeat. Capped per run
+    // inside generateMatchRecaps; only successful writes are marked done.
+    const prevRecapped = (_f = existingData === null || existingData === void 0 ? void 0 : existingData.recapGenerated) !== null && _f !== void 0 ? _f : [];
+    const recapPairs = docToWrite.competitions.flatMap(c => c.matches
+        .filter(m => FINISHED.has(m.status) && !prevRecapped.includes(m.id))
+        .map(m => ({ comp: c, match: m })));
+    if (recapPairs.length > 0) {
+        const recapped = await (0, matchRecap_1.generateMatchRecaps)(recapPairs, today, apiFootballFetch_1.afApiKey.value(), exports.anthropicApiKey.value());
+        if (recapped.length > 0) {
+            await ref.update({ recapGenerated: [...prevRecapped, ...recapped] });
+        }
     }
 });
 //# sourceMappingURL=scheduledFetch.js.map
