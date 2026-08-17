@@ -29,6 +29,20 @@ const AF_BASE = 'https://v3.football.api-sports.io';
  *  120s function timeout; the rest are picked up on subsequent runs. */
 const MAX_PER_RUN = 8;
 
+/**
+ * SURVIVAL MODE (2026-10): fetch per-match events to enrich the recap?
+ *
+ * Events give the recap its goalscorers and minutes, but cost **one
+ * api-football request per match** — unaffordable on the free tier's 100/day
+ * (a busy day has 50+ finished matches). With this off, recaps are written
+ * from the matchday doc alone (competition, stage, teams, score, how a tie
+ * was decided) and cost **zero** api-football quota — only Haiku tokens.
+ *
+ * The prose is thinner but still unique per match, which is the entire SEO
+ * point. Flip back to `true` if a paid plan returns.
+ */
+const USE_EVENTS = false;
+
 export interface FinishedPair { comp: CompetitionData; match: MatchData }
 
 interface AFEventRaw {
@@ -110,12 +124,21 @@ function buildPrompt(pair: FinishedPair, date: string, events: AFEventRaw[]): st
   const evs = eventLines(events);
   if (evs.length > 0) facts.push('Key events:', ...evs.map(l => `- ${l}`));
 
-  return `Write a 2–3 sentence factual football match report for a results website.
+  // Without events (free tier, see USE_EVENTS) the model has only the result
+  // to work with — so ask for a shorter report and forbid match detail it
+  // cannot possibly know, rather than letting it pad with invention.
+  const detailRule = evs.length > 0
+    ? '- Name the goalscorers with their minutes, and note penalties/extra time if applicable.'
+    : `- You have NO goalscorer, timeline or performance data. Do NOT mention or imply goalscorers, chances, momentum, tactics, crowd or how the game was played.
+- Write 1–2 sentences: state the result and what it means in plain terms (winner/draw${comp.stage ? ', the stage of the competition' : ''}${m.status === 'PEN' || m.status === 'AET' ? ', how the tie was settled' : ''}).`;
+
+  return `Write a short factual football match report for a results website.
 
 Rules:
 - Use ONLY the facts below. Never invent players, stats, context, or narrative.
 - Neutral, concise reporting tone — no hype words, no exclamation marks.
-- Name the competition${comp.stage ? ' and stage' : ''}, the final score, and the decisive details (goalscorers with minutes if given; penalties/extra time if applicable).
+- Name the competition${comp.stage ? ' and stage' : ''} and the final score.
+${detailRule}
 - Plain text only, no headings or markdown.
 
 Facts:
@@ -140,7 +163,8 @@ export async function generateMatchRecaps(
   for (const pair of batch) {
     const m = pair.match;
     try {
-      const events = await fetchEvents(m.id, afKey);
+      // Free tier: no per-match events call (see USE_EVENTS).
+      const events = USE_EVENTS ? await fetchEvents(m.id, afKey) : [];
       const msg = await client.messages.create({
         model:      'claude-haiku-4-5-20251001',
         max_tokens: 250,

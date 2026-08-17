@@ -10,7 +10,7 @@ import { recordUpstreamCall, isDailyBudgetExhausted } from './dailyBudget';
 
 export const AF_BASE = 'https://v3.football.api-sports.io';
 
-const AF_CACHE_TTL_SECONDS = 3600;
+const AF_CACHE_TTL_SECONDS = 12 * 3600; // free-tier default (was 1 h)
 
 /**
  * Long read-freshness windows for data that changes slowly or never. These
@@ -20,9 +20,17 @@ const AF_CACHE_TTL_SECONDS = 3600;
  * read. (Writes always refresh the same shared cache entry, so different
  * callers can read the same endpoint at different freshness needs.)
  */
-export const AF_STABLE_TTL_SECONDS = 7 * 24 * 3600; // immutable-ish: team identity, finished matches
-export const AF_SLOW_TTL_SECONDS = 24 * 3600;       // slow-moving: squads, head-to-head history
-export const AF_TEAM_FIXTURES_TTL_SECONDS = 6 * 3600; // a team's recent/upcoming fixture lists
+/**
+ * SURVIVAL-MODE TTLs (2026-10). On the free tier (100 req/day, see
+ * dailyBudget.ts) every upstream call is precious, so these windows are set
+ * to "archive" lengths rather than "live site" lengths. The key insight: a
+ * FINISHED match is immutable — re-fetching it can only ever return the same
+ * bytes — so caching it for a month costs nothing in accuracy. Live windows
+ * stay short enough to be useful but no longer pretend to be real-time.
+ */
+export const AF_STABLE_TTL_SECONDS = 30 * 24 * 3600; // immutable: team identity, finished matches
+export const AF_SLOW_TTL_SECONDS = 7 * 24 * 3600;    // slow-moving: squads, head-to-head history
+export const AF_TEAM_FIXTURES_TTL_SECONDS = 24 * 3600; // a team's recent/upcoming fixture lists
 
 /**
  * "Hot" window (PitaCopa-style adaptive freshness): used for standings and
@@ -31,7 +39,7 @@ export const AF_TEAM_FIXTURES_TTL_SECONDS = 6 * 3600; // a team's recent/upcomin
  * so 5 minutes is fresh enough while costing ~12 calls/hour per endpoint at
  * worst — the fixtures rail itself uses AF_LIVE_TTL_SECONDS for live scores.
  */
-export const AF_HOT_TTL_SECONDS = 300;
+export const AF_HOT_TTL_SECONDS = 30 * 60; // 30 min (was 5) — free-tier posture
 
 /**
  * Default TTL for top-scorers endpoints between match days. Scorer tables
@@ -40,7 +48,7 @@ export const AF_HOT_TTL_SECONDS = 300;
  * — so between rounds a 6-hour window is plenty. (Was 15 min, which let an
  * idle competition page being crawled all day burn ~90 scorer calls/day.)
  */
-export const AF_SCORERS_TTL_SECONDS = 6 * 3600; // idle default; hot path overrides to 5 min
+export const AF_SCORERS_TTL_SECONDS = 7 * 24 * 3600; // free-tier: scorer tables are a nice-to-have
 
 /**
  * Short TTL for endpoints backing in-progress matches (fixture status, live
@@ -48,7 +56,7 @@ export const AF_SCORERS_TTL_SECONDS = 6 * 3600; // idle default; hot path overri
  * has confirmed a match is actually live, it re-checks these endpoints
  * against this much shorter freshness window instead of the default hour.
  */
-export const AF_LIVE_TTL_SECONDS = 120;
+export const AF_LIVE_TTL_SECONDS = 15 * 60; // 15 min (was 2) — free-tier posture
 
 export function afHeaders(): HeadersInit {
   const key = process.env.AF_API_KEY ?? '';

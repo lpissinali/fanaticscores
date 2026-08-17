@@ -4,8 +4,12 @@ Next.js (App Router) live-football-scores site on **Firebase App Hosting** (Clou
 Data comes from **api-football** (`v3.football.api-sports.io`) behind a Firestore-backed
 cache, plus a per-minute Cloud Function scheduler.
 
-> ⚠️ The project's central engineering constraint is the **shared api-football daily quota**
-> (7,500/day, shared with PitaCopa). Most of the server code exists to keep usage under it.
+> ⚠️ **SURVIVAL MODE (2026-10).** The paid api-football plan expired — we are on the
+> **free tier: 100 requests/day, total** (PitaCopa is dormant, so all 100 are ours).
+> The site is therefore a **results/archive site, not a live-scores site**: scores lag up
+> to ~30 min, and nearly everything is served from the Firestore cache. Firebase is also
+> trimmed to near-zero (`minInstances: 0`). Most of the server code exists to keep usage
+> under the quota.
 > **Before changing anything in `lib/serverApi/` or `functions/`, read
 > [`lib/serverApi/README.md`](lib/serverApi/README.md)** — it documents the quota model,
 > every cache layer, the TTL tiers, and how often each endpoint hits upstream in every
@@ -17,7 +21,7 @@ cache, plus a per-minute Cloud Function scheduler.
 |---|---|---|
 | api-football fetch + cache + budget + TTLs | `lib/serverApi/config.ts` | `fetchAF()` — the one chokepoint all upstream calls pass through |
 | Shared Firestore response cache | `lib/serverApi/sharedCache.ts` | collection `afCache` |
-| Daily quota breaker | `lib/serverApi/dailyBudget.ts` | `DAILY_LIMIT = 6000`; counter `afDaily/{date}` |
+| Daily quota breaker | `lib/serverApi/dailyBudget.ts` | `DAILY_LIMIT = 30` (free tier); counter `afDaily/{date}` |
 | Per-IP rate limit | `lib/serverApi/rateLimit.ts` | `LIMIT = 1000`/IP/hour; collection `rateLimits` |
 | Match / team / competition data | `lib/serverApi/matchDetails.ts`, `teamDetails.ts`, `competitionDetails.ts` | page data fetchers |
 | Lightweight OG-image data | `lib/serverApi/ogData.ts` | minimal fetchers for `opengraph-image.tsx` routes |
@@ -28,12 +32,12 @@ cache, plus a per-minute Cloud Function scheduler.
 | Date/today data (no upstream) | `lib/serverApi/matchdayDoc.ts` | reads `matchdays/{date}` Firestore doc |
 | Scheduler (writes matchday docs) | `functions/src/scheduledFetch.ts`, `apiFootballFetch.ts` | runs every 1 min, self-throttled |
 | Pages | `app/en/{today,[date],match/[matchId],team/[teamId],competition/[compCode]}/` | detail pages + their `opengraph-image.tsx` |
-| Runtime config | `apphosting.yaml` | `minInstances: 1` (warm instance = the recurring GCP charge) |
+| Runtime config | `apphosting.yaml` | `minInstances: 0` since 2026-10 (was the recurring GCP charge) |
 
 ## Quick facts
 
 - **Date/`today` pages cost 0 api-football quota** — they read Firestore docs the scheduler writes.
-- **When the daily budget (6,000) trips, `fetchAF()` serves stale cache** (any age) instead of calling upstream, so already-crawled detail pages stay up (200) for Googlebot rather than 404ing. Only a page whose endpoints were never cached fails. Date pages stay up regardless.
+- **When the daily budget (30) trips, `fetchAF()` serves stale cache** (any age) instead of calling upstream, so already-crawled detail pages stay up (200) for Googlebot rather than 404ing. Only a page whose endpoints were never cached fails. Date pages stay up regardless.
 - **When api-football's REAL quota (7,500, shared) is exhausted upstream**, `fetchAF()` also serves stale (stale-on-error) and arms a 10-min per-instance cooldown so renders stop firing billed error calls. See README §2.
 - Caching layers: shared Firestore cache → React per-request memo → per-instance single-flight. See the README.
 - To clear a quota lockout: set `afDaily/{today-UTC}.count = 0` in Firestore.

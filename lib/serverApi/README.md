@@ -18,14 +18,22 @@ api-football quota goes.
 
 ## 1. The quota model (why all of this exists)
 
-- **One api-football key** is shared between **FanaticScores** and **PitaCopa**.
-- Plan quota: **7,500 requests/day**, resets at **00:00 UTC**.
-- FanaticScores' web tier is hard-capped at **`DAILY_LIMIT = 6,000`** (`dailyBudget.ts`;
-  lowered from 6,800 on 2026-07-03 — mid-WC the overnight crawl wave ate the whole web
-  budget by ~06:00 UTC and PitaCopa needs guaranteed headroom on WC match nights).
-- The remaining ~1,500 is headroom for:
-  - the **scheduler** Cloud Function (self-throttled to ~50–150/day, see §6), and
-  - **PitaCopa** (own server, own cache; a few hundred on match days).
+> ### ⚠️ SURVIVAL MODE (2026-10) — read this first
+> The paid api-football plan expired. We are on the **free tier: 100 requests/day, total**
+> (was 7,500). PitaCopa is dormant post-World-Cup and needs none of it, so all 100 are ours.
+> Two orders of magnitude less quota changes the *product*, not just the tuning:
+> **FanaticScores is now a results/archive site, not a live-scores site.** Scores lag by up
+> to ~30 minutes. Everything below reflects that posture; the "restore" notes say what to
+> put back if a paid plan returns.
+
+- **One api-football key**, shared with **PitaCopa** (currently dormant).
+- Plan quota: **100 requests/day** (free tier), resets at **00:00 UTC**.
+- Split: **~20–25/day to the scheduler** (§6 — it bypasses the counter and is the one thing
+  that must keep working), **hard cap 30/day to the web tier**
+  (**`DAILY_LIMIT = 30`**, `dailyBudget.ts`), rest is safety margin.
+- At this size the daily breaker is **normal operation, not an emergency** — the site is
+  designed to serve nearly everything from the shared Firestore cache, with
+  stale-while-exhausted keeping pages at 200 rather than 404.
 
 When the web tier crosses `DAILY_LIMIT` in a UTC day, `fetchAF()` stops calling upstream and
 instead **serves the last cached copy of each endpoint at any age** (stale-while-
@@ -82,15 +90,18 @@ standings season-loop's plan-error detection still works.
 
 ## 3. TTL tiers (defined in `config.ts`)
 
-| Constant | Value | Used for |
+Survival-mode ("archive") values. The load-bearing idea: **a finished match is immutable**,
+so caching it for a month costs nothing in accuracy and saves every re-crawl a call.
+
+| Constant | Value (was) | Used for |
 |---|---|---|
-| `AF_STABLE_TTL_SECONDS` | **7 days** | Finished matches, team identity, H2H history, finished-match stats/events, `/leagues?id` (league identity is static mid-season; was the 1-h default) |
-| `AF_SLOW_TTL_SECONDS` | **24 h** | Squads |
-| `AF_TEAM_FIXTURES_TTL_SECONDS` | **6 h** | Team & competition fixture lists (`next`/`last`) |
-| `AF_CACHE_TTL_SECONDS` (default) | **1 h** | Anything that doesn't pass an explicit TTL |
-| `AF_SCORERS_TTL_SECONDS` | **6 h** | Top scorers between match rounds (hot path overrides to 5 min; was 15 min — an idle comp page crawled all day burned ~90 scorer calls) |
-| `AF_HOT_TTL_SECONDS` | **5 min** | Standings/scorers of a competition with a live / imminent / just-finished match |
-| `AF_LIVE_TTL_SECONDS` | **2 min** | In-progress fixture status, live stats, live-match events |
+| `AF_STABLE_TTL_SECONDS` | **30 days** (7 d) | Finished matches, team identity, H2H history, finished-match stats/events, `/leagues?id` |
+| `AF_SLOW_TTL_SECONDS` | **7 days** (24 h) | Squads |
+| `AF_TEAM_FIXTURES_TTL_SECONDS` | **24 h** (6 h) | Team & competition fixture lists (`next`/`last`) |
+| `AF_CACHE_TTL_SECONDS` (default) | **12 h** (1 h) | Anything that doesn't pass an explicit TTL |
+| `AF_SCORERS_TTL_SECONDS` | **7 days** (6 h) | Top scorers — a nice-to-have on the free tier |
+| `AF_HOT_TTL_SECONDS` | **30 min** (5 min) | Standings/scorers of a competition with a live / imminent / just-finished match |
+| `AF_LIVE_TTL_SECONDS` | **15 min** (2 min) | In-progress fixture status, live stats, live-match events |
 
 The read TTL only controls **how fresh a cached copy must be to be served**. Writes always
 re-stamp the same cache entry, so a 7-day reader and a 2-min reader transparently share one
@@ -163,23 +174,26 @@ decoupling: the highest-traffic pages cost no quota and stay up even when the bu
 
 ## 6. The scheduler (`functions/src/scheduledFetch.ts`)
 
-- Cloud Function, **runs every 1 minute** via Cloud Scheduler.
+- Cloud Function, **runs every 1 minute** via Cloud Scheduler (the invocation is free; the
+  self-throttle decides whether it actually calls api-football).
 - Self-throttles using `nextFetchAfter` stored in the matchday doc (`calcNextFetch` in
-  `apiFootballFetch.ts`):
-  - today, **has live or near-kickoff → every 5 min**
-  - today, no live → every 30 min
-  - future date → every 2 h · past date → every 24 h (30 min on error)
+  `apiFootballFetch.ts`) — **survival-mode cadence**:
+  - today, **has live or near-kickoff → every 30 min** (was 5 min)
+  - today, no live → every 3 h (was 30 min)
+  - future date → every 12 h (was 2 h) · past date → every 24 h (3 h on error)
 - Each fetch is **one** `/fixtures?date=YYYY-MM-DD&timezone=UTC` call (all leagues at once),
   then writes the matchday doc + an AI brief (Claude Haiku, rate-limited to 5 min).
-- **AI match recaps (2026-07-03, `functions/src/matchRecap.ts`):** when a match newly flips
-  to FT/AET/PEN, the scheduler generates a 2–3 sentence factual recap (Haiku) and writes it
-  to `matchRecaps/{matchId}` — one `/fixtures/events` call + one Haiku call per match, once
-  ever, capped at 8/run (`recapGenerated` tracking in the matchday doc; failures retry).
-  The events response is also pre-warmed into `afCache`, so the WC/EURO recompute finds
-  finished-match events already cached. The match page renders the recap ("Match Report")
-  and uses it as the meta description — unique indexable prose per match.
-- **Effective volume: ~48/day idle, up to ~150 on busy live days** (+1 events call per
-  finished match for recaps — a few dozen/day, scheduler-side).
+- **AI match recaps (`functions/src/matchRecap.ts`):** when a match newly flips to
+  FT/AET/PEN, the scheduler generates a short factual recap (Haiku) and writes it to
+  `matchRecaps/{matchId}`, once ever, capped at 8/run (`recapGenerated` tracking in the
+  matchday doc; failures retry). The match page renders it ("Match Report") and uses it as
+  the meta description — unique indexable prose per match, which is the main SEO asset.
+  **Survival mode: `USE_EVENTS = false`** — the per-match `/fixtures/events` call is
+  skipped, so recaps cost **zero api-football quota** (Haiku tokens only) and are written
+  from the matchday doc's facts alone. Thinner prose, still unique; the prompt forbids
+  mentioning goalscorers/play it can't know. Set `USE_EVENTS = true` on a paid plan.
+- **Effective volume: ~21/day** (~8 h of live windows at 30 min + quiet hours at 3 h).
+  Restore point: the old cadence was ~48/day idle, up to ~150 on busy live days.
 - **Important:** the scheduler does NOT pass through `fetchAF`, so it does **not** count
   against the 6,800 web budget — but it DOES count against the real 7,500 api-football quota.
   That's what the headroom in §1 protects.
@@ -222,6 +236,14 @@ Once the shared cache is warm, upstream calls per situation settle to:
 ---
 
 ## 9. Changelog of quota optimizations
+
+- **2026-10 — SURVIVAL MODE (free tier, 100 req/day).** Paid plan expired; site repositioned
+  as a results/archive rather than live scores. `DAILY_LIMIT` 6,000 → **30**; scheduler
+  cadence live 5 min → **30 min**, idle 30 min → **3 h**, future 2 h → **12 h** (~21/day);
+  archive TTLs (§3) — stable 7 d → 30 d, slow 24 h → 7 d, team fixtures 6 h → 24 h, default
+  1 h → 12 h, scorers 6 h → 7 d, hot 5 min → 30 min, live 2 min → 15 min; recaps no longer
+  fetch events (`USE_EVENTS = false`) so they cost 0 quota. Also `minInstances: 1 → 0` and
+  `maxInstances: 100 → 10` in `apphosting.yaml` (cost: ~300 CZK/mo → ~20–40).
 
 - **2026-07-03 (b)** — **per-match AI recaps** (§6): scheduler generates a factual 2–3
   sentence recap at FT (1 events call + 1 Haiku call per match, once), stored in
@@ -282,10 +304,11 @@ Once the shared cache is warm, upstream calls per situation settle to:
 
 ## 11. Operational notes
 
-- **Billing:** the recurring "non-Firebase" Google Cloud charge (~9–28 CZK/mo) is almost
-  entirely Cloud Run **"Min Instance Memory"** — i.e. `minInstances: 1` in `apphosting.yaml`
-  keeping one instance warm (deliberate: avoids cold-start TTFB that hurt crawl rate).
-  Setting `minInstances: 0` removes it at the cost of cold starts.
+- **Billing:** the recurring Google Cloud charge was almost entirely Cloud Run **"Min
+  Instance Memory"** — `minInstances: 1` keeping one instance warm to avoid cold-start TTFB
+  while the site was being indexed. **Since 2026-10 `minInstances: 0`** (indexing done, no
+  human traffic to protect): ~300 CZK/mo → ~20–40. Set back to 1 only if real traffic
+  arrives.
 - **Clear a quota lockout:** set `afDaily/{today-UTC}.count` to 0 in Firestore.
 - **Build/deploy:** `npm run build` then deploy via Firebase App Hosting. Always typecheck
   locally before pushing.

@@ -10,6 +10,23 @@
 
 ## ⚠️ Deploy state
 
+### 2026-10 — SURVIVAL MODE (free tier) — ⏳ PENDING both targets
+
+Context: paid api-football plan expired → **free tier, 100 req/day total**. PitaCopa dormant
+(WC over), so all 100 are ours. Site is now explicitly a **results/archive site, not live
+scores** (scores lag up to ~30 min). Also 3 months live with ~5 total clicks / 2.28k
+impressions, so cost is cut to near-zero while traffic strategy is decided.
+
+- **WEB (git push)**
+  - `apphosting.yaml`: **`minInstances: 1 → 0`** (~300 CZK/mo → ~20–40; ~94% of the bill was the warm instance), `maxInstances: 100 → 10`.
+  - `dailyBudget.ts`: **`DAILY_LIMIT` 6,000 → 30**. The breaker is now normal operation, not an emergency — stale-while-exhausted keeps pages at 200.
+  - `config.ts` archive TTLs: stable 7 d→**30 d**, slow 24 h→**7 d**, team fixtures 6 h→**24 h**, default 1 h→**12 h**, scorers 6 h→**7 d**, hot 5 min→**30 min**, live 2 min→**15 min**. (Finished matches are immutable → month-long caching is free accuracy-wise.)
+- **FUNCTIONS (`firebase deploy --only functions`)**
+  - `apiFootballFetch.ts` `calcNextFetch`: live 5 min→**30 min**, idle 30 min→**3 h**, future 2 h→**12 h**, past-error 30 min→3 h. ≈**21 calls/day**.
+  - `matchRecap.ts`: **`USE_EVENTS = false`** → recaps cost **0 api-football quota** (Haiku only), written from matchday-doc facts; prompt now forbids inventing goalscorers/play when it has no events.
+- **Restore points if a paid plan returns:** `USE_EVENTS = true`, `DAILY_LIMIT`, the TTL block in `config.ts`, `calcNextFetch`, `minInstances: 1`. All flagged in-code as survival-mode.
+
+
 - **WEB — ⏳ PENDING (git push).** 2026-07-03 crawl-burn batch (WC nights were eating the whole budget by ~06:00 UTC; shared quota at 87% by 08:00):
   - **Crawl TTLs** (`lib/serverApi/crawler.ts` — shared `isCrawler`, match page's local copy removed): bots get the SAME content at longer read windows. Team pages for bots: squads 24h→7d, fixture lists 6h→24h (`fetchTeamDetail({crawl})`). Match pages for bots: standings skip the hot 5-min override. Single-group competition pages for bots: skip hot re-reads + scorers at idle 6h (`fetchCompetitionDetail({crawl})`; multi-group deliberately ignores the flag so a bot recompute can't stamp an idle-TTL compAgg doc during a live window).
   - **`DAILY_LIMIT` 6,800 → 6,000** (`dailyBudget.ts`) — guarantees ~1,500/day for scheduler + PitaCopa on WC nights. Revisit upward after the tournament.
@@ -71,7 +88,7 @@ Previously: everything below deployed & confirmed 2026-07-02 (web push + `fireba
 ## Open / follow-ups
 
 - **After the slug deploy**: resubmit the sitemap again (URLs changed shape); expect a wave of 308s in GSC as Google re-crawls bare-id URLs — that's the migration working, don't panic-validate. Verify `https://www.fanaticscores.com/a7f4c9e2b8d1463f9c0e5a2d7b6f8134.txt` serves the key, then check the first `[indexNow]` log lines after a match finishes.
-- **2026-07-03 observed:** breaker tripped ~06:00 UTC after overnight WC crawl wave; WC page then served frozen cache (a finished match showed LIVE with a stale score — that's the documented degraded mode; the >3.5h stale-fixture guard only catches matches whose *kickoff* is >3.5h past). Today page stayed correct (scheduler path). Self-heals at 00:00 UTC.
+- **2026-07-03 observed:** breaker tripped ~06:00 UTC after overnight WC crawl wave; detail pages served frozen cache all day (documented degraded mode; today page stayed correct via scheduler path). **2026-07-04: crawl-TTL + 6,000-cap deploy confirmed working — shared usage at ~23% at the same time of day (was 87%), match details updating normally again (user confirmed).**
 - **Watch `[af-upstream]` categories** a few days after deploy — `topscorers` and `leagues` volumes should drop sharply (TTL changes), `events`/`fixtures-list` bursts should flatten once `compAgg` docs exist. If the daily count still approaches 6,800, next levers: `lite` for team/competition bot renders (deliberately deferred — scorers/squads are indexable content), or raise `DAILY_LIMIT` toward 7,200.
 - Watch **Pages** (Indexed vs "Crawled/Discovered – not indexed") and **Crawl stats** (404/5xx should flatten now that quota-trips serve stale cache instead of 404).
 - **Short-term watch:** Cloud Run logs for 503 / "connection termination" (running at 512 MiB again). If any recur, bump `apphosting.yaml` `memoryMiB` back to 1024.

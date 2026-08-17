@@ -265,17 +265,30 @@ function parseRound(round: string): string | undefined {
 
 // ── Next-fetch timing (unchanged from old implementation) ────────────────────
 
+/**
+ * SURVIVAL MODE (2026-10): cadence sized for the api-football **free tier
+ * (100 requests/day, total)**. The scheduler is the only component that must
+ * keep working — the date/today pages are built from the docs it writes, and
+ * it does NOT pass through the web tier's daily budget — so it gets a fixed
+ * ~20–25 calls/day and the web tier lives on the remainder (see
+ * lib/serverApi/dailyBudget.ts).
+ *
+ * Budget arithmetic for a typical day: ~8 h with live matches at 30 min = 16
+ * calls, plus ~16 quiet hours at 3 h = 5 calls → ~21/day.
+ *
+ * The trade is explicit and accepted: scores now lag by up to 30 minutes, so
+ * this is a results/archive site rather than a live-scores site. Restore the
+ * old 5-min cadence (and the TTLs in config.ts) if a paid plan comes back.
+ */
 export function calcNextFetch(date: string, hasLive: boolean, hadErrors: boolean, now: number, nearKickoff = false): number {
   const today = new Date().toISOString().slice(0, 10);
-  if (date < today) return hadErrors ? now + 30 * 60_000 : now + 24 * 3_600_000;
-  if (date > today) return now + (hadErrors ? 30 * 60_000 : 2 * 3_600_000);
+  if (date < today) return hadErrors ? now + 3 * 3_600_000 : now + 24 * 3_600_000;
+  if (date > today) return now + (hadErrors ? 3 * 3_600_000 : 12 * 3_600_000);
   // nearKickoff: a fixture kicks off within ~30 min, or kicked off recently
-  // but api-football hasn't flipped its status to live yet. Without it, the
-  // "no live → 30 min" branch could leave the today page showing a match as
-  // scheduled for up to half an hour after the real kickoff.
-  if (hasLive || nearKickoff) return now + 5 * 60_000;
-  if (hadErrors) return now + 30 * 60_000;
-  return now + 30 * 60_000;                  // no live: every 30 min
+  // but api-football hasn't flipped its status to live yet.
+  if (hasLive || nearKickoff) return now + 30 * 60_000;   // was 5 min
+  if (hadErrors) return now + 60 * 60_000;
+  return now + 3 * 3_600_000;                             // no live: every 3 h (was 30 min)
 }
 
 // ── Main fetch ───────────────────────────────────────────────────────────────

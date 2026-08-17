@@ -36,13 +36,23 @@ import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 
 /**
  * Max upstream api-football calls FanaticScores' web tier may make per UTC
- * day. Lowered 6,800 → 6,000 on 2026-07-03 (mid-World-Cup): the overnight WC
- * crawl wave was eating the whole web budget by ~06:00 UTC, and PitaCopa needs
- * guaranteed headroom on WC match nights. Leaves ~1,500 of the 7,500 for the
- * scheduler (~50–150/day) + PitaCopa (a few hundred on match days). Can go
- * back up after the tournament / once the crawl-TTL savings are confirmed.
+ * day.
+ *
+ * SURVIVAL MODE (2026-10): the paid plan expired and we are on the **free
+ * tier: 100 requests/day, total**. The scheduler (which does NOT pass through
+ * this counter) needs ~20–25 of those to keep the matchday docs current, so
+ * the web tier gets a hard 30 and the rest is safety margin.
+ *
+ * At this size the breaker is no longer an emergency brake — it is the normal
+ * operating mode. The site is expected to serve almost everything from the
+ * shared Firestore cache (TTLs in config.ts are set to archive lengths:
+ * finished matches never change, so they're cached for a month), and the
+ * stale-while-exhausted path in fetchAF keeps pages up (200, slightly stale)
+ * rather than 404ing once the 30 are spent.
+ *
+ * History: 6,800 → 6,000 (2026-07, World Cup) → 30 (2026-10, free tier).
  */
-const DAILY_LIMIT = 6000;
+const DAILY_LIMIT = 30;
 
 /** How long one instance trusts its last exhausted-check, in ms. */
 const CHECK_TTL_MS = 60_000;
