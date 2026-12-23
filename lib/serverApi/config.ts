@@ -200,7 +200,24 @@ let upstreamQuotaBlockUntil = 0;
  *  e.g. the standings season loop relies on seeing plan errors). */
 function isQuotaErrorBody(errors: unknown): boolean {
   if (!errors || typeof errors !== 'object' || Array.isArray(errors)) return false;
-  return Object.keys(errors as object).some(k => k === 'requests' || k.toLowerCase() === 'ratelimit');
+  // 'access' = account suspended: every call fails, so stop calling.
+  return Object.keys(errors as object).some(k => k === 'requests' || k === 'access' || k.toLowerCase() === 'ratelimit');
+}
+
+/**
+ * Free-plan restrictions. Seasons after 2024 are refused ("Free plans do not
+ * have access to this season, try from 2022 to 2024"), as are the next/last
+ * parameters. Such calls can only burn quota, so they are never sent: we serve
+ * the cached copy, or a plan error if there is none.
+ * PAID PLAN: set FREE_PLAN to false.
+ */
+const FREE_PLAN = true;
+const FREE_PLAN_MAX_SEASON = 2024;
+
+function isRefusedByFreePlan(path: string): boolean {
+  if (!FREE_PLAN) return false;
+  const q = new URLSearchParams(path.split('?')[1] ?? '');
+  return q.has('next') || q.has('last') || Number(q.get('season') ?? 0) > FREE_PLAN_MAX_SEASON;
 }
 
 const fetchAFCore = reactCache(async (
@@ -211,6 +228,12 @@ const fetchAFCore = reactCache(async (
 ): Promise<AFCoreResult> => {
   const cached = await readCachedAF(path, ttlSeconds);
   if (cached) return { status: cached.status, body: cached.body, source: 'shared-hit' };
+
+  if (isRefusedByFreePlan(path)) {
+    const stale = await readCachedAF(path, Number.POSITIVE_INFINITY);
+    if (stale) return { status: stale.status, body: stale.body, source: 'shared-stale' };
+    return { status: 200, body: '{"errors":{"plan":"not available on the free plan"},"response":[]}', source: 'budget-exhausted' };
+  }
 
   // Hard daily ceiling on the shared api-football quota (or an active upstream
   // quota cooldown, see above). When either trips we must not call upstream —

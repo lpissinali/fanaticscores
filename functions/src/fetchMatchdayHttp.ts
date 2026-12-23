@@ -9,6 +9,7 @@ import { defineSecret } from 'firebase-functions/params';
 import { afApiKey, fetchMatchday, type MatchdayDoc } from './apiFootballFetch';
 import { generateAiBrief } from './aiBrief';
 import { getDb } from './adminInit';
+import { isDateFetchable, reserveOnDemandCall } from './onDemandBudget';
 
 export const anthropicApiKey = defineSecret('ANTHROPIC_API_KEY');
 
@@ -35,11 +36,12 @@ export const fetchMatchdayHttp = onRequest(
     const snap = await ref.get();
     if (snap.exists) {
       const data = snap.data() as MatchdayDoc;
-      // Treat a doc with no competitions as stale — force a refetch.
       const hasComps = data.competitions && data.competitions.length > 0;
-      if (hasComps && data.nextFetchAfter && data.nextFetchAfter > now) {
+      // Respect nextFetchAfter even for an EMPTY doc. Treating empty as stale
+      // meant one upstream call per visit during any outage.
+      if (data.nextFetchAfter && data.nextFetchAfter > now) {
         // Doc is fresh — regenerate brief if missing or invalid.
-        if (briefIsInvalid(data)) {
+        if (hasComps && briefIsInvalid(data)) {
           console.log('[fetchMatchdayHttp] doc fresh but brief invalid -- generating');
           const briefResult = await generateAiBrief(
             data.competitions, data.hasLive, null, 0, anthropicApiKey.value(),
@@ -57,9 +59,19 @@ export const fetchMatchdayHttp = onRequest(
       res.json({ cached: false, inflight: true });
       return;
     }
+    // Dates the free plan can't serve would only ever return a plan error.
+    if (!isDateFetchable(date)) {
+      res.json({ cached: snap.exists, skipped: 'date-out-of-range' });
+      return;
+    }
     inFlight.add(date);
 
     try {
+      if (!(await reserveOnDemandCall())) {
+        console.warn('[fetchMatchdayHttp] daily on-demand limit reached -- skipping ' + date);
+        res.json({ cached: snap.exists, skipped: 'daily-limit' });
+        return;
+      }
       console.log('[fetchMatchdayHttp] fetching ' + date);
       const newDoc = await fetchMatchday(date, afApiKey.value());
 

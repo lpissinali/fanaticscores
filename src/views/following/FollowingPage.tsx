@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useAllFollowed } from '../../lib/useFollowing';
 import { fetchTeamFixtures, type TeamMatch } from '../../lib/api/teamDetails';
 import { useSEO } from '../../lib/useSEO';
+import { isOutdatedFixture } from '@/lib/freshness';
 import Sidebar from '../../components/layout/Sidebar/Sidebar';
 import Footer from '../../components/layout/Footer/Footer';
 import RailPromo from '../../components/shared/RailPromo/RailPromo';
@@ -140,6 +141,7 @@ function useFollowingFixtures() {
 
       results.forEach(({ recent: r, upcoming: u }) => {
         for (const m of u) {
+          if (isOutdatedFixture(m.status, m.utcDate)) continue;
           if (seenUpcoming.has(m.id)) {
             // Merge followedIds for duplicate (two followed teams playing each other)
             const existing = seenUpcoming.get(m.id)!;
@@ -155,6 +157,7 @@ function useFollowingFixtures() {
           }
         }
         for (const m of r) {
+          if (isOutdatedFixture(m.status, m.utcDate)) continue;
           if (seenRecent.has(m.id)) {
             const existing = seenRecent.get(m.id)!;
             if (followedIdSet.has(m.homeTeam.id) && !existing.followedIds.includes(m.homeTeam.id))

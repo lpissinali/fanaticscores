@@ -6,6 +6,8 @@
 
 import { fetchAF, hasBodyErrors, currentSeason, COMP_CODE_TO_LEAGUE_ID, LEAGUE_ID_TO_CODE, CUP_CODES, AF_LIVE_TTL_SECONDS, AF_STABLE_TTL_SECONDS, AF_SLOW_TTL_SECONDS, AF_HOT_TTL_SECONDS, AF_TEAM_FIXTURES_TTL_SECONDS } from './config';
 import { isRateLimited } from './rateLimit';
+import { getMatchdayDoc } from './matchdayDoc';
+import { isOutdatedFixture, isOldTableStamp } from '../freshness';
 
 // ── Public types ──────────────────────────────────────────────────────────────
 
@@ -57,6 +59,8 @@ export interface MatchDetailData {
   stats: MatchStats | null;
   h2h: { homeWins: number; draws: number; awayWins: number; totalGoals: number; recent: H2HMatch[] } | null;
   standings: StandingRow[];
+  /** Match is over but we never received its final result. */
+  resultUnavailable: boolean;
 }
 
 // ── Raw API types ─────────────────────────────────────────────────────────────
@@ -93,7 +97,7 @@ interface AFH2HMatch {
 }
 interface AFStandingsEntry {
   rank: number; team: { id: number; name: string; logo: string };
-  points: number; goalsDiff: number; form: string | null;
+  points: number; goalsDiff: number; form: string | null; update?: string;
   all: { played: number; win: number; draw: number; lose: number; goals: { for: number; against: number } };
 }
 
@@ -333,7 +337,8 @@ async function fetchStandings(compCode: string, ttlSeconds?: number): Promise<St
   const negUntil = matchEmptyStandingsUntil.get(leagueId);
   if (negUntil && Date.now() < negUntil) return [];
 
-  for (let offset = 0; offset <= 2; offset++) {
+  // Current + previous season only: an older table would be misleading here.
+  for (let offset = 0; offset <= 1; offset++) {
     const season = currentSeason() - offset;
     try {
       const res  = await fetchAF(`/standings?league=${leagueId}&season=${season}`, ttlSeconds);
@@ -349,6 +354,7 @@ async function fetchStandings(compCode: string, ttlSeconds?: number): Promise<St
       }
       const table = data.response?.[0]?.league?.standings?.[0] ?? [];
       if (table.length === 0) continue;
+      if (table.every(r => r.all.played === 0) || isOldTableStamp(table[0].update)) return [];
       matchEmptyStandingsUntil.delete(leagueId);
       return table.map(r => ({
         position: r.rank, teamId: String(r.team.id), teamName: r.team.name,
@@ -381,7 +387,7 @@ type AFFixtureRow = {
 
 function mapFixtureRows(rows: AFFixtureRow[], excludeMatchId: string, limit: number): RelatedFixture[] {
   return rows
-    .filter(f => String(f.fixture.id) !== excludeMatchId)
+    .filter(f => String(f.fixture.id) !== excludeMatchId && !isOutdatedFixture(f.fixture.status.short, f.fixture.date))
     .slice(0, limit)
     .map(f => ({
       id:       String(f.fixture.id),
@@ -456,18 +462,42 @@ export async function fetchMatchDetail(matchId: string, opts?: { lite?: boolean 
       : Promise.resolve([] as StandingRow[]),
   ]);
 
-  const status = mapStatus(f.fixture.status.short);
+  let status = mapStatus(f.fixture.status.short);
+  let homeScore = f.goals.home;
+  let awayScore = f.goals.away;
+  let docWinner: 'home' | 'away' | null = null;
+  let docPenalty: { home: number | null; away: number | null } | null = null;
+  let resultUnavailable = false;
+  // The cached copy predates the final whistle. The scheduler's matchday doc
+  // usually has the real result (no quota cost); if not, show no score rather
+  // than a half-finished one.
+  if (isOutdatedFixture(f.fixture.status.short, f.fixture.date) &&
+      !['POSTPONED', 'CANCELLED', 'SUSPENDED'].includes(status)) {
+    const day = await getMatchdayDoc(f.fixture.date.slice(0, 10));
+    const m = day?.competitions?.flatMap(c => c.matches).find(x => String(x.id) === matchId);
+    if (m && ['FT', 'AET', 'PEN'].includes(m.status) && m.home.score !== null && m.away.score !== null) {
+      status = m.status as MatchStatus;
+      homeScore = m.home.score;
+      awayScore = m.away.score;
+      docWinner = m.winner ?? null;
+      docPenalty = m.penalty ?? null;
+    } else {
+      resultUnavailable = true;
+      homeScore = null;
+      awayScore = null;
+    }
+  }
   const round  = f.league.round ?? null;
 
   // Penalty score: present only when the tie was settled on penalties.
   const pen = f.score.penalty;
   const penalty = pen && (pen.home !== null || pen.away !== null)
     ? { home: pen.home, away: pen.away }
-    : null;
+    : docPenalty;
   // Winning side (api-football flags it on the team object for decided games).
   const winner: 'home' | 'away' | null =
     f.teams.home.winner === true ? 'home' :
-    f.teams.away.winner === true ? 'away' : null;
+    f.teams.away.winner === true ? 'away' : docWinner;
 
   return {
     id:          matchId,
@@ -488,13 +518,13 @@ export async function fetchMatchDetail(matchId: string, opts?: { lite?: boolean 
     home: {
       id:      homeId, name: f.teams.home.name,
       short:   toShort(f.teams.home.name), initial: toInitial(f.teams.home.name),
-      color:   '#3a3a48', crest: f.teams.home.logo, score: f.goals.home,
+      color:   '#3a3a48', crest: f.teams.home.logo, score: homeScore,
     },
     away: {
       id:      awayId, name: f.teams.away.name,
       short:   toShort(f.teams.away.name), initial: toInitial(f.teams.away.name),
-      color:   '#3a3a48', crest: f.teams.away.logo, score: f.goals.away,
+      color:   '#3a3a48', crest: f.teams.away.logo, score: awayScore,
     },
-    events, shootout, stats, h2h, standings,
+    events, shootout, stats, h2h, standings, resultUnavailable,
   };
 }

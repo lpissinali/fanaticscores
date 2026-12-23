@@ -11,6 +11,7 @@ const params_1 = require("firebase-functions/params");
 const apiFootballFetch_1 = require("./apiFootballFetch");
 const aiBrief_1 = require("./aiBrief");
 const adminInit_1 = require("./adminInit");
+const onDemandBudget_1 = require("./onDemandBudget");
 exports.anthropicApiKey = (0, params_1.defineSecret)('ANTHROPIC_API_KEY');
 const db = adminInit_1.getDb;
 const inFlight = new Set();
@@ -29,11 +30,12 @@ exports.fetchMatchdayHttp = (0, https_1.onRequest)({ secrets: [apiFootballFetch_
     const snap = await ref.get();
     if (snap.exists) {
         const data = snap.data();
-        // Treat a doc with no competitions as stale — force a refetch.
         const hasComps = data.competitions && data.competitions.length > 0;
-        if (hasComps && data.nextFetchAfter && data.nextFetchAfter > now) {
+        // Respect nextFetchAfter even for an EMPTY doc. Treating empty as stale
+        // meant one upstream call per visit during any outage.
+        if (data.nextFetchAfter && data.nextFetchAfter > now) {
             // Doc is fresh — regenerate brief if missing or invalid.
-            if (briefIsInvalid(data)) {
+            if (hasComps && briefIsInvalid(data)) {
                 console.log('[fetchMatchdayHttp] doc fresh but brief invalid -- generating');
                 const briefResult = await (0, aiBrief_1.generateAiBrief)(data.competitions, data.hasLive, null, 0, exports.anthropicApiKey.value());
                 if (briefResult.brief) {
@@ -48,8 +50,18 @@ exports.fetchMatchdayHttp = (0, https_1.onRequest)({ secrets: [apiFootballFetch_
         res.json({ cached: false, inflight: true });
         return;
     }
+    // Dates the free plan can't serve would only ever return a plan error.
+    if (!(0, onDemandBudget_1.isDateFetchable)(date)) {
+        res.json({ cached: snap.exists, skipped: 'date-out-of-range' });
+        return;
+    }
     inFlight.add(date);
     try {
+        if (!(await (0, onDemandBudget_1.reserveOnDemandCall)())) {
+            console.warn('[fetchMatchdayHttp] daily on-demand limit reached -- skipping ' + date);
+            res.json({ cached: snap.exists, skipped: 'daily-limit' });
+            return;
+        }
         console.log('[fetchMatchdayHttp] fetching ' + date);
         const newDoc = await (0, apiFootballFetch_1.fetchMatchday)(date, apiFootballFetch_1.afApiKey.value());
         let docToWrite = newDoc;

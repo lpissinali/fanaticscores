@@ -7,6 +7,7 @@
 import { fetchAF, hasBodyErrors, currentSeason, COMP_CODE_TO_LEAGUE_ID, CUP_CODES, AF_LIVE_TTL_SECONDS, AF_HOT_TTL_SECONDS, AF_SCORERS_TTL_SECONDS, AF_STABLE_TTL_SECONDS } from './config';
 import { isRateLimited } from './rateLimit';
 import { readCompAgg, writeCompAgg } from './compAgg';
+import { isOutdatedFixture, isOldTableStamp } from '../freshness';
 
 // ── Public types (mirrors src/lib/api/competitionDetails.ts) ─────────────────
 
@@ -557,6 +558,29 @@ function buildScorersFromEvents(
     }));
 }
 
+/**
+ * Drop data that is too old to present as current: fixtures whose result we
+ * never received, tables with no games played, and tables (plus their scorers)
+ * that stopped updating mid-season. Final tables of ended seasons are kept.
+ */
+function hideOutdated(d: CompetitionDetailData): CompetitionDetailData {
+  const end = Date.parse(d.info.season?.endDate ?? '');
+  const seasonEnded = Number.isFinite(end) && Date.now() > end + 86_400_000;
+  const rows = d.standingGroups.flatMap(g => g.rows);
+  const tableOutdated = rows.length > 0 && (
+    rows.every(r => r.played === 0) ||
+    (!seasonEnded && isOldTableStamp(rows[0].updatedAt))
+  );
+  const current = (f: CompFixture) => !isOutdatedFixture(f.status, f.utcDate);
+  return {
+    ...d,
+    standingGroups:   tableOutdated ? [] : d.standingGroups,
+    scorers:          tableOutdated ? [] : d.scorers,
+    upcomingFixtures: d.upcomingFixtures.filter(current),
+    recentResults:    d.recentResults.filter(current),
+  };
+}
+
 // ── Public entry point ────────────────────────────────────────────────────────
 
 export async function fetchCompetitionDetail(code: string, opts?: { crawl?: boolean }): Promise<CompetitionDetailData | null> {
@@ -573,7 +597,7 @@ export async function fetchCompetitionDetail(code: string, opts?: { crawl?: bool
   // Only multi-group comps ever write a doc, so single-group comps miss here
   // (one cheap Firestore read) and take the normal path below.
   const materialized = await readCompAgg(code);
-  if (materialized) return materialized;
+  if (materialized) return hideOutdated(materialized);
 
   const [info, standingsFirst] = await Promise.all([
     fetchCompInfo(code, leagueId),
@@ -693,5 +717,5 @@ export async function fetchCompetitionDetail(code: string, opts?: { crawl?: bool
     writeCompAgg(code, result, hot);
   }
 
-  return result;
+  return hideOutdated(result);
 }

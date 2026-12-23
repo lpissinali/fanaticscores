@@ -27,7 +27,8 @@ exports.scheduledMatchFetch = (0, scheduler_1.onSchedule)({ schedule: 'every 1 m
     if (snap.exists) {
         const data = snap.data();
         if (data.nextFetchAfter && data.nextFetchAfter > now) {
-            if (briefIsInvalid(data)) {
+            // No brief to write for an empty doc (it would be rewritten every minute).
+            if (data.competitions.length > 0 && briefIsInvalid(data)) {
                 console.log('[scheduledFetch] doc fresh but brief missing/invalid -- generating');
                 const briefResult = await (0, aiBrief_1.generateAiBrief)(data.competitions, data.hasLive, null, 0, exports.anthropicApiKey.value(), data.aiBriefStateHash);
                 if (briefResult.brief) {

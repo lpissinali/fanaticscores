@@ -73,6 +73,7 @@ function effectiveStatus(d: MatchDetailData): MatchDetailData['status'] {
 function ScoreHeader({ d, matchId }: { d: MatchDetailData; matchId: string }) {
   const st = effectiveStatus(d);
   const statusChip =
+    d.resultUnavailable ? <span className="chip">Result unavailable</span> :
     st === 'LIVE' ? <span className="chip live">Live{d.minute ? ` · ${d.minute}′` : ''}</span> :
     st === 'HT'   ? <span className="chip ht">Half Time</span> :
     st === 'FT'   ? <span className="chip ft">Full Time</span> :
@@ -341,6 +342,7 @@ function H2HSection({ d }: { d: MatchDetailData }) {
 function MobMatchCard({ d, matchId }: { d: MatchDetailData; matchId: string }) {
   const st = effectiveStatus(d);
   const statusChip =
+    d.resultUnavailable ? <span className="chip">Result unavailable</span> :
     st === 'LIVE' ? <span className="chip live">Live{d.minute ? ` · ${d.minute}′` : ''}</span> :
     st === 'HT'   ? <span className="chip ht">Half Time</span> :
     st === 'FT'   ? <span className="chip ft">Full Time</span> :

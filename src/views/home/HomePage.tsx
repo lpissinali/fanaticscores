@@ -46,13 +46,20 @@ function PenTag() {
   );
 }
 
-function DesktopFeatured({ featured, locale }: { featured: FeaturedMatch | null; locale: string }) {
+const UNAVAILABLE = 'Match data is currently unavailable';
+
+/** We failed to get data — not the same as "no matches scheduled". */
+function isUnavailable(p: { loading: boolean; error: string | null; hadErrors: boolean; competitions: Competition[] }): boolean {
+  return !p.loading && p.competitions.length === 0 && (p.hadErrors || Boolean(p.error));
+}
+
+function DesktopFeatured({ featured, locale, unavailable }: { featured: FeaturedMatch | null; locale: string; unavailable: boolean }) {
   const router = useRouter();
   if (!featured) {
     return (
       <div className={styles.featured} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: 160 }}>
         <div className={styles.featuredGlow} aria-hidden="true" />
-        <span style={{ color: 'var(--text-faint)', fontSize: 14 }}>No live match right now</span>
+        <span style={{ color: 'var(--text-faint)', fontSize: 14 }}>{unavailable ? UNAVAILABLE : 'No live match right now'}</span>
       </div>
     );
   }
@@ -311,7 +318,8 @@ interface LayoutProps {
   initialFilter?: 'all' | 'live';
 }
 
-function DesktopLayout({ locale, featured, competitions, loading, error, resolvedDate, aiBrief, initialFilter }: LayoutProps) {
+function DesktopLayout({ locale, featured, competitions, loading, error, hadErrors, resolvedDate, aiBrief, initialFilter }: LayoutProps) {
+  const unavailable = isUnavailable({ loading, error, hadErrors, competitions });
   const [showSearch,    setShowSearch]    = useState(false);
   const [activeFilter,  setActiveFilter]  = useState<'all' | 'live'>(initialFilter ?? 'all');
 
@@ -383,7 +391,7 @@ function DesktopLayout({ locale, featured, competitions, loading, error, resolve
           </div>
         </div>
 
-        <DesktopFeatured featured={loading ? null : (featured ?? null)} locale={locale ?? 'en'} />
+        <DesktopFeatured featured={loading ? null : (featured ?? null)} locale={locale ?? 'en'} unavailable={unavailable} />
 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: 20, marginTop: 24, flexGrow: 1, alignContent: 'start' }}>
           {loading && display.length === 0 ? (
@@ -392,7 +400,7 @@ function DesktopLayout({ locale, featured, competitions, loading, error, resolve
             </div>
           ) : display.length === 0 ? (
             <div style={{ color: 'var(--text-faint)', fontSize: 13, padding: '32px 0', textAlign: 'center', fontFamily: 'JetBrains Mono, monospace' }}>
-              {error ? 'Could not load matches — retrying' : activeFilter === 'live' ? 'No live matches' : 'No matches scheduled'}
+              {unavailable ? UNAVAILABLE : activeFilter === 'live' ? 'No live matches' : 'No matches scheduled'}
             </div>
           ) : (
             <div className={styles.matchGrid}>
@@ -410,7 +418,7 @@ function DesktopLayout({ locale, featured, competitions, loading, error, resolve
       </main>
 
       <aside className={styles.rail}>
-        <AIBriefCard brief={aiBrief} />
+        {!unavailable && <AIBriefCard brief={aiBrief} />}
         <ShareStudioPromo locale={locale ?? 'en'} />
         <TrendingCard competitions={competitions} />
       </aside>
@@ -424,13 +432,13 @@ function DesktopLayout({ locale, featured, competitions, loading, error, resolve
 // -----------------------------------------------------------------------
 
 
-function MobileFeatured({ featured, locale }: { featured: FeaturedMatch | null; locale: string }) {
+function MobileFeatured({ featured, locale, unavailable }: { featured: FeaturedMatch | null; locale: string; unavailable: boolean }) {
   const router = useRouter();
   if (!featured) {
     return (
       <div className={styles.mobFeatured} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: 120 }}>
         <div className={styles.mobFeaturedGlow} aria-hidden="true" />
-        <span style={{ color: 'var(--text-faint)', fontSize: 13 }}>No live match right now</span>
+        <span style={{ color: 'var(--text-faint)', fontSize: 13 }}>{unavailable ? UNAVAILABLE : 'No live match right now'}</span>
       </div>
     );
   }
@@ -516,7 +524,8 @@ function MobileFeatured({ featured, locale }: { featured: FeaturedMatch | null; 
   );
 }
 
-function MobileLayout({ featured, competitions, loading, error, aiBrief, locale, resolvedDate }: LayoutProps) {
+function MobileLayout({ featured, competitions, loading, error, hadErrors, aiBrief, locale, resolvedDate }: LayoutProps) {
+  const unavailable = isUnavailable({ loading, error, hadErrors, competitions });
   const router = useRouter();
   const [activeTab,    setActiveTab]    = useState('all');
   const [showSchedule, setShowSchedule] = useState(false);
@@ -616,14 +625,16 @@ function MobileLayout({ featured, competitions, loading, error, aiBrief, locale,
       </div>
 
       <div className="scroll">
-        <MobileFeatured featured={loading ? null : featured} locale={locale ?? 'en'} />
+        <MobileFeatured featured={loading ? null : featured} locale={locale ?? 'en'} unavailable={unavailable} />
 
-        <div style={{ padding: '0 16px 12px' }}>
-          <AIInsight
-            title="Your AI brief"
-            body={aiBrief ?? 'Generating today\'s brief…'}
-          />
-        </div>
+        {!unavailable && (
+          <div style={{ padding: '0 16px 12px' }}>
+            <AIInsight
+              title="Your AI brief"
+              body={aiBrief ?? 'Generating today\'s brief…'}
+            />
+          </div>
+        )}
 
         {loading && display.length === 0 ? (
           <div style={{ color: 'var(--text-faint)', fontSize: 13, padding: '32px 16px', textAlign: 'center', fontFamily: 'JetBrains Mono, monospace' }}>
@@ -631,7 +642,7 @@ function MobileLayout({ featured, competitions, loading, error, aiBrief, locale,
           </div>
         ) : display.length === 0 ? (
           <div style={{ color: 'var(--text-faint)', fontSize: 13, padding: '32px 16px', textAlign: 'center', fontFamily: 'JetBrains Mono, monospace' }}>
-            {error ? 'Could not load matches — retrying' : 'No matches scheduled'}
+            {unavailable ? UNAVAILABLE : activeTab === 'live' ? 'No live matches' : 'No matches scheduled'}
           </div>
         ) : (
           display.map((comp) => (

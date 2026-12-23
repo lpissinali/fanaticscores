@@ -8,6 +8,7 @@ import {
   AF_STABLE_TTL_SECONDS, AF_SLOW_TTL_SECONDS, AF_TEAM_FIXTURES_TTL_SECONDS,
 } from './config';
 import { isRateLimited } from './rateLimit';
+import { isOutdatedFixture } from '../freshness';
 
 // ── Public types ──────────────────────────────────────────────────────────────
 
@@ -187,5 +188,10 @@ export async function fetchTeamDetail(teamId: string, opts?: { crawl?: boolean }
     venue: venue?.name ?? null, coach: null, squad, runningCompetitions,
   };
 
-  return { info, recentMatches: fixtures.recent, upcomingMatches: fixtures.upcoming };
+  const current = (m: TeamMatch) => !isOutdatedFixture(m.status, m.utcDate);
+  return {
+    info,
+    recentMatches:   fixtures.recent.filter(current),
+    upcomingMatches: fixtures.upcoming.filter(current),
+  };
 }

@@ -21,6 +21,7 @@ import { fetchMatchesForDate } from './api/footballData';
 import type { TodayData } from './api/footballData';
 import type { Competition, Match, FeaturedMatch, MatchStatus } from './types';
 import { cacheCompetitions } from './matchCache';
+import { isOutdatedFixture } from '@/lib/freshness';
 import { cacheGet, cacheSet, cacheDel } from './apiCache';
 
 export interface MatchesState extends TodayData {
@@ -64,6 +65,20 @@ function localKickoff(iso?: string, legacy?: string): string | undefined {
   return legacy;
 }
 
+/** Saved before full time and never updated: must not show as live/upcoming. */
+function lacksResult(m: MatchData): boolean {
+  return ['LIVE', 'HT', 'SCHEDULED'].includes(m.status) && isOutdatedFixture(m.status, m.kickoffIso ?? '');
+}
+
+/** Such a match keeps its teams but loses the partial score, minute and time. */
+function withoutPartialResult(m: MatchData): MatchData {
+  if (!lacksResult(m)) return m;
+  return {
+    ...m, status: 'SCHEDULED', minute: null, kickoff: undefined, kickoffIso: m.kickoffIso,
+    home: { ...m.home, score: null }, away: { ...m.away, score: null },
+  };
+}
+
 export function mapDoc(doc: MatchdayDoc): TodayData {
   const competitions: Competition[] = doc.competitions.map(c => ({
     id:      c.id,
@@ -72,11 +87,11 @@ export function mapDoc(doc: MatchdayDoc): TodayData {
     short:   c.short,
     flag:    c.flag,
     stage:   c.stage,
-    matches: c.matches.map(m => ({
+    matches: c.matches.map(withoutPartialResult).map(m => ({
       id:      m.id,
       status:  m.status as MatchStatus,
       minute:  m.minute ?? undefined,
-      kickoff: localKickoff(m.kickoffIso, m.kickoff),
+      kickoff: lacksResult(m) ? undefined : localKickoff(m.kickoffIso, m.kickoff),
       kickoffIso: m.kickoffIso,
       home:    { ...m.home },
       away:    { ...m.away },
@@ -86,7 +101,7 @@ export function mapDoc(doc: MatchdayDoc): TodayData {
   }));
 
   let featured: FeaturedMatch | null = null;
-  if (doc.featured) {
+  if (doc.featured && !lacksResult(doc.featured)) {
     const m = doc.featured;
     const compName = m.competition ?? '';
     const compCountry = doc.competitions.find(c => c.name === compName)?.country ?? '';
@@ -255,9 +270,8 @@ export function useMatches(date?: string, initialDoc?: MatchdayDoc | null): Matc
           return;
         }
         const fsDoc = snap.data() as MatchdayDoc;
-        // Doc exists but has no competitions — always re-trigger once.
-        // (Handles stale docs from old function versions with incompatible data.)
-        if (!fetchTriggered && fsDoc.competitions.length === 0) {
+        // Empty doc that is also overdue — re-trigger once.
+        if (!fetchTriggered && fsDoc.competitions.length === 0 && fsDoc.nextFetchAfter < Date.now()) {
           fetchTriggered = true;
           triggerFetch(targetDate);
         }

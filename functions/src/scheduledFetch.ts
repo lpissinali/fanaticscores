@@ -31,7 +31,8 @@ export const scheduledMatchFetch = onSchedule(
     if (snap.exists) {
       const data = snap.data() as MatchdayDoc;
       if (data.nextFetchAfter && data.nextFetchAfter > now) {
-        if (briefIsInvalid(data)) {
+        // No brief to write for an empty doc (it would be rewritten every minute).
+        if (data.competitions.length > 0 && briefIsInvalid(data)) {
           console.log('[scheduledFetch] doc fresh but brief missing/invalid -- generating');
           const briefResult = await generateAiBrief(
             data.competitions, data.hasLive, null, 0, anthropicApiKey.value(),

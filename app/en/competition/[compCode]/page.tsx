@@ -293,6 +293,16 @@ function ScorersSection({ scorers, compact = false }: { scorers: CompScorer[]; c
 const FINISHED_UI = new Set(['FT', 'AET', 'PEN', 'AWD', 'WO']);
 const LIVE_UI = new Set(['1H', '2H', 'ET', 'BT', 'P', 'HT']);
 
+// Shown when neither a table nor fixtures are fresh enough to display.
+function DataUnavailable({ d }: { d: CompetitionDetailData }) {
+  if (d.standingGroups.length > 0 || d.upcomingFixtures.length > 0) return null;
+  return (
+    <p style={{ padding: '16px 0', color: 'var(--text-faint)', fontSize: 13 }}>
+      Current standings and fixtures are unavailable for this competition.
+    </p>
+  );
+}
+
 function FixtureSection({ title, fixtures }: { title: string; fixtures: CompFixture[] }) {
   if (!fixtures || fixtures.length === 0) return null;
   return (
@@ -300,15 +310,9 @@ function FixtureSection({ title, fixtures }: { title: string; fixtures: CompFixt
       <h2 className={styles.sectionTitle}>{title}</h2>
       <div className={styles.matchList}>
         {fixtures.map(f => {
-          // Stale guard: a not-finished fixture whose kickoff is >3.5h in the
-          // past (max match length incl. ET + pens) can't still be live/upcoming
-          // — it's stale data (e.g. served from cache during a budget lockout).
-          // Render it as finished so a completed game never shows a LIVE badge or
-          // a future kickoff time.
-          const kickoffMs = Date.parse(f.utcDate);
-          const stalePast = Number.isFinite(kickoffMs) && Date.now() - kickoffMs > 3.5 * 3_600_000;
-          const isFinished = FINISHED_UI.has(f.status) || stalePast;
-          const isLive = LIVE_UI.has(f.status) && !stalePast;
+          // Outdated snapshots are already dropped in fetchCompetitionDetail.
+          const isFinished = FINISHED_UI.has(f.status);
+          const isLive = LIVE_UI.has(f.status);
           const isScheduled = !isFinished && !isLive;
           // Finished → "FT"/"AET"/"AP" (after penalties); live → "LIVE"; else date + time.
           const finishedLabel = f.status === 'PEN' ? 'AP' : f.status === 'AET' ? 'AET' : 'FT';
@@ -323,7 +327,10 @@ function FixtureSection({ title, fixtures }: { title: string; fixtures: CompFixt
             <Link key={f.id} href={matchPath(f.id, f.homeTeam.name, f.awayTeam.name, f.utcDate)} className={styles.fixtureRow} style={{ textDecoration: 'none' }}>
               <div className={styles.dateCell}>
                 {isFinished ? (
-                  <span className={styles.dateText}>{finishedLabel}</span>
+                  <>
+                    <span className={styles.dateText}>{finishedLabel}</span>
+                    <span className={styles.timeText}><LocalKickoff iso={f.utcDate} mode="date" /></span>
+                  </>
                 ) : isLive ? (
                   <span className={styles.dateText} style={{ color: 'var(--orange)', fontWeight: 700 }}>LIVE</span>
                 ) : (
@@ -443,6 +450,7 @@ export default async function CompetitionPage({ params }: Props) {
           <Sidebar locale="en" />
           <main className={styles.main}>
             <HeroCard info={d.info} />
+            <DataUnavailable d={d} />
             <FixtureSection title="Upcoming Fixtures" fixtures={d.upcomingFixtures} />
             <FixtureSection title="Recent Results"   fixtures={d.recentResults} />
             <StandingsTable groups={d.standingGroups} />
@@ -467,6 +475,7 @@ export default async function CompetitionPage({ params }: Props) {
         <div className="screen">
           <div className="scroll" style={{ padding: '16px 16px 40px' }}>
             <HeroCard info={d.info} />
+            <DataUnavailable d={d} />
             <FixtureSection title="Upcoming Fixtures" fixtures={d.upcomingFixtures} />
             <FixtureSection title="Recent Results"   fixtures={d.recentResults} />
             <StandingsTable groups={d.standingGroups} />

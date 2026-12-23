@@ -10,7 +10,25 @@
 
 ## ⚠️ Deploy state
 
-### 2026-10 — SURVIVAL MODE (free tier) — ⏳ PENDING both targets
+### 2026-12-23 — API account suspended; quota leaks closed — WEB ⏳ PENDING, FUNCTIONS ✅ deployed
+
+api-football account is **suspended** (all sports, reason unknown; user to contact support).
+No match data since 2026-10-25. **Push the web changes before asking for reactivation.** Until then `/api/af/*`
+(Following page) returns 502, because the live site still calls the deleted `afProxy`.
+
+- **WEB (git push)**: date pages drop partial scores and false LIVE badges on past days
+  (`mapDoc` in `useMatches.ts`; 2026-10-24 froze mid-day); `/api/af/*` allow-listed via `fetchAF()`; `FREE_PLAN` guard
+  and `errors.access` cooldown (`config.ts`); outdated tables/fixtures hidden (`lib/freshness.ts`,
+  competition/team/match/following pages); match pages take final scores from matchday docs;
+  "Match data is currently unavailable" instead of "No matches scheduled" on errors; footer no
+  longer claims per-minute live scores.
+- **FUNCTIONS (verified live)**: `fetchMatchdayHttp` capped (20/day,
+  yesterday to tomorrow, respects `nextFetchAfter`); empty docs no longer rewritten every minute;
+  `afProxy` deleted.
+- **Follow-ups**: `functions/src/afProxy.ts` is an empty stub, safe to delete. `fdProxy` is the
+  same kind of open proxy (football-data.org key); review or retire it.
+
+### 2026-10 — SURVIVAL MODE (free tier) — FUNCTIONS ✅ deployed 2026-12-23 (verified)
 
 Context: paid api-football plan expired → **free tier, 100 req/day total**. PitaCopa dormant
 (WC over), so all 100 are ours. Site is now explicitly a **results/archive site, not live

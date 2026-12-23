@@ -29,18 +29,15 @@ export default function Footer() {
         {/* SEO block */}
         <div className={styles.seoBlock}>
           <p className={styles.seoPara}>
-            Fanatic Scores delivers real-time football scores, live match updates and full-time results
+            Fanatic Scores covers football scores, match details and full-time results
             across the Premier League, La Liga, Serie A, Bundesliga, Ligue 1, UEFA Champions League
-            and more. Follow every goal, half-time score and final whistle as it happens.
+            and more.
           </p>
           <p className={styles.seoPara}>
-            Track league tables, head-to-head records and recent form for clubs across Europe and beyond.
-            Our live scores update every minute so you never miss a moment — whether you're following
-            a title race, a relegation battle or a cup upset.
+            Browse league tables, head-to-head records and form for clubs across Europe and beyond.
           </p>
           <p className={styles.seoPara}>
-            From match-day schedules to detailed competition standings, Fanatic Scores is the fastest
-            way to stay on top of football results worldwide. Free, no account required.
+            Free, no account required.
           </p>
         </div>
 

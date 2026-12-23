@@ -22,6 +22,8 @@ cache, plus a per-minute Cloud Function scheduler.
 | api-football fetch + cache + budget + TTLs | `lib/serverApi/config.ts` | `fetchAF()` — the one chokepoint all upstream calls pass through |
 | Shared Firestore response cache | `lib/serverApi/sharedCache.ts` | collection `afCache` |
 | Daily quota breaker | `lib/serverApi/dailyBudget.ts` | `DAILY_LIMIT = 30` (free tier); counter `afDaily/{date}` |
+| On-demand date fetch guard | `functions/src/onDemandBudget.ts` | 20 calls/day, yesterday to tomorrow only; counter `afDaily/{date}.onDemand` |
+| Outdated-data rules | `lib/freshness.ts` | hides stale tables/fixtures instead of showing them as current |
 | Per-IP rate limit | `lib/serverApi/rateLimit.ts` | `LIMIT = 1000`/IP/hour; collection `rateLimits` |
 | Match / team / competition data | `lib/serverApi/matchDetails.ts`, `teamDetails.ts`, `competitionDetails.ts` | page data fetchers |
 | Lightweight OG-image data | `lib/serverApi/ogData.ts` | minimal fetchers for `opengraph-image.tsx` routes |
@@ -40,12 +42,13 @@ cache, plus a per-minute Cloud Function scheduler.
 - **When the daily budget (30) trips, `fetchAF()` serves stale cache** (any age) instead of calling upstream, so already-crawled detail pages stay up (200) for Googlebot rather than 404ing. Only a page whose endpoints were never cached fails. Date pages stay up regardless.
 - **When api-football's REAL quota (7,500, shared) is exhausted upstream**, `fetchAF()` also serves stale (stale-on-error) and arms a 10-min per-instance cooldown so renders stop firing billed error calls. See README §2.
 - Caching layers: shared Firestore cache → React per-request memo → per-instance single-flight. See the README.
+- **Free plan refuses `season` > 2024 and `next`/`last`**, so `fetchAF()` never sends them. On a paid plan set `FREE_PLAN = false` in `config.ts`.
 - To clear a quota lockout: set `afDaily/{today-UTC}.count = 0` in Firestore.
 
 ## Conventions
 
 - Build/typecheck locally (`npm run build`) before deploying; deploy via Firebase App Hosting.
-- All upstream calls must go through `fetchAF()` so they're cached, budgeted, and counted.
+- All web upstream calls must go through `fetchAF()` so they're cached, budgeted, and counted. Cloud Functions bypass it, so any function calling api-football needs its own hard cap (exceeding the quota can get the account suspended).
 - Don't cache api-football error bodies (they return HTTP 200 with an `errors` field).
 - **Keep the docs in sync.** Any change to the behavior, limits, TTLs, cache layers, call
   graph, or scheduler cadence described in [`lib/serverApi/README.md`](lib/serverApi/README.md)

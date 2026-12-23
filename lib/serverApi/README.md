@@ -1,6 +1,6 @@
 # api-football usage & caching architecture
 
-_Last updated: 2026-07-02_
+_Last updated: 2026-12-23_
 
 This document describes how FanaticScores calls **api-football** (`v3.football.api-sports.io`),
 how every call is cached, and **how often each endpoint actually hits upstream in every
@@ -236,6 +236,21 @@ Once the shared cache is warm, upstream calls per situation settle to:
 ---
 
 ## 9. Changelog of quota optimizations
+
+- **2026-12-23 — account suspended; unmetered paths closed.** The api-football account was
+  found suspended (`errors.access`), with no matchday data since 2026-10-25. Two functions
+  spent quota outside every budget: `fetchMatchdayHttp` refetched empty dates on each visit,
+  and `afProxy` was an open proxy. Fixes:
+  - `fetchMatchdayHttp`: respects `nextFetchAfter` for empty docs, only fetches yesterday to
+    tomorrow, max **20 calls/day** (`functions/src/onDemandBudget.ts`, `afDaily/{date}.onDemand`,
+    fails closed). Worst case overall: scheduler 48 + web 30 + on-demand 20 = **98/day**.
+  - `afProxy` **retired**. `/api/af/*` is now an allow-listed route using `fetchAF()`.
+  - `fetchAF()` never sends calls the free plan refuses (`season` > 2024, `next`, `last`):
+    it serves the cached copy or a plan error. **Paid plan: set `FREE_PLAN = false`** in
+    `config.ts`. `errors.access` now arms the 10-min cooldown too.
+  - Outdated snapshots are hidden, not shown as current (`lib/freshness.ts`): unplayed or
+    >21-day-old in-season tables, and past fixtures with no final result. Match pages take
+    the final score from the matchday doc when the cached fixture predates full time.
 
 - **2026-10 — SURVIVAL MODE (free tier, 100 req/day).** Paid plan expired; site repositioned
   as a results/archive rather than live scores. `DAILY_LIMIT` 6,000 → **30**; scheduler

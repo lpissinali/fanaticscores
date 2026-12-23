@@ -1,30 +1,29 @@
+/**
+ * GET /api/af/* — narrow, budgeted read access to api-football for client code
+ * (the Following page's team fixtures and the Studio's date fallback).
+ *
+ * This used to forward ANY request to an open Cloud Function proxy that spent
+ * quota with no cache, limit or accounting. Now only the listed query shapes
+ * are accepted, and they go through fetchAF() like everything else.
+ */
 import { NextRequest, NextResponse } from 'next/server';
+import { fetchAF } from '@/lib/serverApi/config';
+import { isRateLimited } from '@/lib/serverApi/rateLimit';
 
-const BASE = `https://us-central1-${process.env.FIREBASE_PROJECT_ID ?? 'fanaticscores-b6af4'}.cloudfunctions.net`;
-
-async function proxy(req: NextRequest, path: string[]) {
-  const search = req.nextUrl.search;
-  const upstream = `${BASE}/afProxy/api/af/${path.join('/')}${search}`;
-  try {
-    const res = await fetch(upstream, {
-      method: req.method,
-      headers: { 'Content-Type': 'application/json' },
-      body: req.method !== 'GET' && req.method !== 'HEAD' ? await req.text() : undefined,
-      next: { revalidate: 60 },
-    });
-    const data = await res.json();
-    return NextResponse.json(data, { status: res.status });
-  } catch {
-    return NextResponse.json({ error: 'upstream error' }, { status: 502 });
-  }
-}
+const ALLOWED = [
+  /^\/fixtures\?team=\d{1,8}&(last|next)=\d{1,2}$/,
+  /^\/fixtures\?date=\d{4}-\d{2}-\d{2}$/,
+];
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ path: string[] }> }) {
   const { path } = await params;
-  return proxy(req, path);
-}
-
-export async function POST(req: NextRequest, { params }: { params: Promise<{ path: string[] }> }) {
-  const { path } = await params;
-  return proxy(req, path);
+  const upstream = `/${path.join('/')}${req.nextUrl.search}`;
+  if (!ALLOWED.some(re => re.test(upstream))) {
+    return NextResponse.json({ errors: { path: 'not available' }, response: [] }, { status: 404 });
+  }
+  if (await isRateLimited()) {
+    return NextResponse.json({ errors: { rateLimit: 'too many requests' }, response: [] }, { status: 429 });
+  }
+  const res = await fetchAF(upstream, 24 * 3600);
+  return NextResponse.json(await res.json(), { status: res.status });
 }
