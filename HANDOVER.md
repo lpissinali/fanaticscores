@@ -10,11 +10,16 @@
 
 ## ⚠️ Deploy state
 
-### 2026-12-23 — API account suspended; quota leaks closed — WEB ⏳ PENDING, FUNCTIONS ✅ deployed
+### 2026-12-23 — API account suspended; quota leaks closed — ✅ both deployed 2026-12-23 (verified)
+
+- **WEB ⏳ PENDING (git push)**: `mapDoc(doc, date)` falls back to the page date when a saved LIVE
+  match has no `kickoffIso`, so past days no longer show a false LIVE badge.
 
 api-football account is **suspended** (all sports, reason unknown; user to contact support).
-No match data since 2026-10-25. **Push the web changes before asking for reactivation.** Until then `/api/af/*`
-(Following page) returns 502, because the live site still calls the deleted `afProxy`.
+No match data since 2026-10-25. Both targets are live, so reactivation can be requested.
+
+**Archive gap:** most matchday docs from 2026-08-21 to 10-24 hold almost no final scores (e.g. 10-17:
+2 of 135) because the quota ran out early each day. Results are near-complete up to 2026-08-20 only.
 
 - **WEB (git push)**: date pages drop partial scores and false LIVE badges on past days
   (`mapDoc` in `useMatches.ts`; 2026-10-24 froze mid-day); `/api/af/*` allow-listed via `fetchAF()`; `FREE_PLAN` guard

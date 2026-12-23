@@ -66,20 +66,22 @@ function localKickoff(iso?: string, legacy?: string): string | undefined {
 }
 
 /** Saved before full time and never updated: must not show as live/upcoming. */
-function lacksResult(m: MatchData): boolean {
-  return ['LIVE', 'HT', 'SCHEDULED'].includes(m.status) && isOutdatedFixture(m.status, m.kickoffIso ?? '');
+function lacksResult(m: MatchData, date: string): boolean {
+  // Docs only store kickoffIso for scheduled matches; otherwise use the end of the doc's day.
+  return ['LIVE', 'HT', 'SCHEDULED'].includes(m.status)
+    && isOutdatedFixture(m.status, m.kickoffIso ?? `${date}T23:59:59Z`);
 }
 
 /** Such a match keeps its teams but loses the partial score, minute and time. */
-function withoutPartialResult(m: MatchData): MatchData {
-  if (!lacksResult(m)) return m;
+function withoutPartialResult(m: MatchData, date: string): MatchData {
+  if (!lacksResult(m, date)) return m;
   return {
     ...m, status: 'SCHEDULED', minute: null, kickoff: undefined, kickoffIso: m.kickoffIso,
     home: { ...m.home, score: null }, away: { ...m.away, score: null },
   };
 }
 
-export function mapDoc(doc: MatchdayDoc): TodayData {
+export function mapDoc(doc: MatchdayDoc, date: string): TodayData {
   const competitions: Competition[] = doc.competitions.map(c => ({
     id:      c.id,
     name:    c.name,
@@ -87,11 +89,11 @@ export function mapDoc(doc: MatchdayDoc): TodayData {
     short:   c.short,
     flag:    c.flag,
     stage:   c.stage,
-    matches: c.matches.map(withoutPartialResult).map(m => ({
+    matches: c.matches.map(m => withoutPartialResult(m, date)).map(m => ({
       id:      m.id,
       status:  m.status as MatchStatus,
       minute:  m.minute ?? undefined,
-      kickoff: lacksResult(m) ? undefined : localKickoff(m.kickoffIso, m.kickoff),
+      kickoff: lacksResult(m, date) ? undefined : localKickoff(m.kickoffIso, m.kickoff),
       kickoffIso: m.kickoffIso,
       home:    { ...m.home },
       away:    { ...m.away },
@@ -101,7 +103,7 @@ export function mapDoc(doc: MatchdayDoc): TodayData {
   }));
 
   let featured: FeaturedMatch | null = null;
-  if (doc.featured && !lacksResult(doc.featured)) {
+  if (doc.featured && !lacksResult(doc.featured, date)) {
     const m = doc.featured;
     const compName = m.competition ?? '';
     const compCountry = doc.competitions.find(c => c.name === compName)?.country ?? '';
@@ -135,7 +137,7 @@ export async function fetchMatchday(date: string): Promise<TodayData> {
   if (isFirebaseReady()) {
     try {
       const snap = await getDoc(doc(getDb(), 'matchdays', date));
-      if (snap.exists()) return mapDoc(snap.data() as MatchdayDoc);
+      if (snap.exists()) return mapDoc(snap.data() as MatchdayDoc, date);
     } catch { /* fall through to proxy */ }
   }
   return fetchMatchesForDate(date);
@@ -183,7 +185,7 @@ export function useMatches(date?: string, initialDoc?: MatchdayDoc | null): Matc
   const [state, setState] = useState<MatchesState>(() => {
     if (initialDoc) {
       return {
-        ...mapDoc(initialDoc),
+        ...mapDoc(initialDoc, targetDate),
         loading: false, error: null, lastUpdated: null,
         refresh: () => {},
       };
@@ -231,7 +233,7 @@ export function useMatches(date?: string, initialDoc?: MatchdayDoc | null): Matc
 
     // Apply a fetched Firestore doc to state, then schedule a retry if needed.
     function applyDoc(fsDoc: MatchdayDoc) {
-      const data = mapDoc(fsDoc);
+      const data = mapDoc(fsDoc, targetDate);
       cacheCompetitions(data.competitions);
       setState(prev => ({
         ...prev, ...data,
@@ -275,7 +277,7 @@ export function useMatches(date?: string, initialDoc?: MatchdayDoc | null): Matc
           fetchTriggered = true;
           triggerFetch(targetDate);
         }
-        const data = mapDoc(fsDoc);
+        const data = mapDoc(fsDoc, targetDate);
         cacheCompetitions(data.competitions);
         setState(prev => ({
           ...prev, ...data,
