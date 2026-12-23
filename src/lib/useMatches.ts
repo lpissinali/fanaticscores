@@ -74,6 +74,18 @@ function lacksResult(m: MatchData, date: string): boolean {
     && isOutdatedFixture(m.status, m.kickoffIso ?? `${date}T23:59:59Z`);
 }
 
+/**
+ * Past days only show a brief that covers the finished day. Briefs for the
+ * 2026-08-21 to 10-25 outage were written from incomplete scores.
+ */
+function usableBrief(doc: MatchdayDoc, date: string): string | null {
+  const brief = doc.aiBrief ?? null;
+  if (!brief || date >= new Date().toISOString().slice(0, 10)) return brief;
+  if (date >= '2026-08-21' && date <= '2026-10-25') return null;
+  const writtenLate = doc.aiBriefGeneratedAt >= Date.parse(`${date}T18:00:00Z`);
+  return writtenLate && !/\bLIVE\b/.test(brief) ? brief : null;
+}
+
 export function mapDoc(doc: MatchdayDoc, date: string): TodayData {
   const competitions: Competition[] = doc.competitions.map(c => ({
     id:      c.id,
@@ -119,7 +131,7 @@ export function mapDoc(doc: MatchdayDoc, date: string): TodayData {
     };
   }
 
-  return { competitions, featured, hadErrors: doc.hadErrors, aiBrief: doc.aiBrief ?? null };
+  return { competitions, featured, hadErrors: doc.hadErrors, aiBrief: usableBrief(doc, date) };
 }
 
 // ── One-shot fetch for any date (used by Studio match picker) ──────────────

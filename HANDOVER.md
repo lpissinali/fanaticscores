@@ -10,9 +10,12 @@
 
 ## ⚠️ Deploy state
 
-### 2026-12-23 (b) — Switched to football-data.org — ⏳ PENDING both targets
+### 2026-12-23 (b) — Switched to football-data.org — ✅ both deployed and verified live
 
-**Deploy WEB first, then FUNCTIONS** (new matchday docs contain `fd` ids the old site can't open).
+- **WEB ⏳ PENDING (git push)**: past days hide AI briefs written mid-day or during the outage
+  (`usableBrief` in `useMatches.ts`); match header adapts to narrow windows (`MatchPage.module.css`).
+
+First load and backfill finished 09:49 UTC. BL1 and FL1 failed once and loaded on the 10-min retry.
 - **WEB (git push)**: `lib/serverApi/fdData.ts` feeds competition, team, match, OG, studio, search,
   Following and sitemap; `fd` ids in URLs; old team pages redirect (`lib/teamIdMap.ts`);
   api-football switched off, archive only; past days leave out matches without a result.

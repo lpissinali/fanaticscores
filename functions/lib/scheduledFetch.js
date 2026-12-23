@@ -9,6 +9,7 @@ exports.scheduledMatchFetch = exports.anthropicApiKey = void 0;
 const scheduler_1 = require("firebase-functions/v2/scheduler");
 const params_1 = require("firebase-functions/params");
 const apiFootballFetch_1 = require("./apiFootballFetch");
+const fd_1 = require("./fd");
 const aiBrief_1 = require("./aiBrief");
 const indexNow_1 = require("./indexNow");
 const matchRecap_1 = require("./matchRecap");
@@ -18,8 +19,32 @@ function briefIsInvalid(doc) {
 }
 exports.anthropicApiKey = (0, params_1.defineSecret)('ANTHROPIC_API_KEY');
 const db = adminInit_1.getDb;
-exports.scheduledMatchFetch = (0, scheduler_1.onSchedule)({ schedule: 'every 1 minutes', secrets: [apiFootballFetch_1.afApiKey, exports.anthropicApiKey], timeoutSeconds: 120 }, async () => {
+/**
+ * Optional extra: daily scores for the ~35 competitions football-data.org does
+ * not cover, from api-football's free plan (max 24 calls/day). OFF because that
+ * account is suspended (2026-12-23). If it is reactivated, set to true and
+ * deploy the functions. Its failures never affect the main competitions.
+ */
+const API_FOOTBALL_EXTRAS = false;
+const EXTRAS_INTERVAL_MS = 60 * 60000;
+async function withExtras(doc, date) {
+    var _a, _b;
+    if (!API_FOOTBALL_EXTRAS || Date.now() - ((_a = doc === null || doc === void 0 ? void 0 : doc.extrasAt) !== null && _a !== void 0 ? _a : 0) < EXTRAS_INTERVAL_MS)
+        return doc;
+    const af = await (0, apiFootballFetch_1.fetchMatchday)(date, apiFootballFetch_1.afApiKey.value());
+    const main = new Set(fd_1.FD_CODES);
+    const extras = af.competitions.filter(c => !main.has(c.id));
+    const kept = ((_b = doc === null || doc === void 0 ? void 0 : doc.competitions) !== null && _b !== void 0 ? _b : []).filter(c => main.has(c.id) || (af.hadErrors && extras.length === 0));
+    return Object.assign(Object.assign({}, (doc !== null && doc !== void 0 ? doc : af)), { competitions: [...kept, ...extras], extrasAt: Date.now() });
+}
+exports.scheduledMatchFetch = (0, scheduler_1.onSchedule)({ schedule: 'every 1 minutes', secrets: [apiFootballFetch_1.afApiKey, fd_1.fdApiKey, exports.anthropicApiKey], timeoutSeconds: 300, memory: '512MiB', maxInstances: 1 }, async () => {
     var _a, _b, _c, _d, _e, _f;
+    try {
+        await (0, fd_1.syncStep)(fd_1.fdApiKey.value());
+    }
+    catch (err) {
+        console.error('[scheduledFetch] sync failed', err);
+    }
     const today = new Date().toISOString().slice(0, 10);
     const now = Date.now();
     const ref = db().collection('matchdays').doc(today);
@@ -46,7 +71,8 @@ exports.scheduledMatchFetch = (0, scheduler_1.onSchedule)({ schedule: 'every 1 m
         }
     }
     console.log('[scheduledFetch] fetching ' + today);
-    const newDoc = await (0, apiFootballFetch_1.fetchMatchday)(today, apiFootballFetch_1.afApiKey.value());
+    const stored = snap.exists ? snap.data() : null;
+    const newDoc = await (0, fd_1.fetchToday)(today, fd_1.fdApiKey.value(), await withExtras(stored, today));
     let docToWrite = newDoc;
     if (newDoc.hadErrors && newDoc.competitions.length === 0 && snap.exists) {
         const existingDoc = snap.data();
