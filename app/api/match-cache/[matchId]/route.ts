@@ -23,6 +23,7 @@ import {
   LEAGUE_ID_TO_CODE,
   CUP_CODES,
 } from '@/lib/serverApi/config';
+import { getFdMatch, isFdId } from '@/lib/serverApi/fdData';
 import { isRateLimited } from '@/lib/serverApi/rateLimit';
 import { isDailyBudgetExhausted } from '@/lib/serverApi/dailyBudget';
 
@@ -47,6 +48,18 @@ export async function GET(
   { params }: { params: Promise<{ matchId: string }> }
 ) {
   const { matchId } = await params;
+  if (isFdId(matchId)) {
+    if (await isRateLimited()) return NextResponse.json(null, { status: 404 });
+    const d = await getFdMatch(matchId);
+    if (!d) return NextResponse.json(null, { status: 404 });
+    return NextResponse.json({
+      match: {
+        id: d.id, status: d.status, minute: d.minute ?? undefined,
+        kickoff: d.status === 'SCHEDULED' ? d.kickoff : undefined, home: d.home, away: d.away,
+      },
+      competition: d.competition, compCountry: d.compCountry, compCode: d.compCode, compType: d.compType,
+    });
+  }
   const key = process.env.AF_API_KEY ?? '';
   if (!key) return NextResponse.json(null, { status: 503 });
 

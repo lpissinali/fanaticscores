@@ -418,7 +418,7 @@ function DesktopLayout({ locale, featured, competitions, loading, error, hadErro
       </main>
 
       <aside className={styles.rail}>
-        {!unavailable && <AIBriefCard brief={aiBrief} />}
+        {!unavailable && (aiBrief || resolvedDate === today) && <AIBriefCard brief={aiBrief} />}
         <ShareStudioPromo locale={locale ?? 'en'} />
         <TrendingCard competitions={competitions} />
       </aside>
@@ -627,7 +627,7 @@ function MobileLayout({ featured, competitions, loading, error, hadErrors, aiBri
       <div className="scroll">
         <MobileFeatured featured={loading ? null : featured} locale={locale ?? 'en'} unavailable={unavailable} />
 
-        {!unavailable && (
+        {!unavailable && (aiBrief || resolvedDate === todayYmd) && (
           <div style={{ padding: '0 16px 12px' }}>
             <AIInsight
               title="Your AI brief"

@@ -7,6 +7,7 @@
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { defineSecret } from 'firebase-functions/params';
 import { afApiKey, fetchMatchday, type MatchdayDoc, type MatchData } from './apiFootballFetch';
+import { fdApiKey, FD_CODES, fetchToday, syncStep } from './fd';
 import { generateAiBrief } from './aiBrief';
 import { pingIndexNow, matchUrl } from './indexNow';
 import { generateMatchRecaps, type FinishedPair } from './matchRecap';
@@ -20,9 +21,33 @@ export const anthropicApiKey = defineSecret('ANTHROPIC_API_KEY');
 
 const db = getDb;
 
+/**
+ * Optional extra: daily scores for the ~35 competitions football-data.org does
+ * not cover, from api-football's free plan (max 24 calls/day). OFF because that
+ * account is suspended (2026-12-23). If it is reactivated, set to true and
+ * deploy the functions. Its failures never affect the main competitions.
+ */
+const API_FOOTBALL_EXTRAS: boolean = false;
+const EXTRAS_INTERVAL_MS = 60 * 60_000;
+
+async function withExtras(doc: MatchdayDoc | null, date: string): Promise<MatchdayDoc | null> {
+  if (!API_FOOTBALL_EXTRAS || Date.now() - (doc?.extrasAt ?? 0) < EXTRAS_INTERVAL_MS) return doc;
+  const af = await fetchMatchday(date, afApiKey.value());
+  const main = new Set(FD_CODES);
+  const extras = af.competitions.filter(c => !main.has(c.id));
+  const kept = (doc?.competitions ?? []).filter(c => main.has(c.id) || (af.hadErrors && extras.length === 0));
+  return { ...(doc ?? af), competitions: [...kept, ...extras], extrasAt: Date.now() };
+}
+
 export const scheduledMatchFetch = onSchedule(
-  { schedule: 'every 1 minutes', secrets: [afApiKey, anthropicApiKey], timeoutSeconds: 120 },
+  { schedule: 'every 1 minutes', secrets: [afApiKey, fdApiKey, anthropicApiKey], timeoutSeconds: 300, memory: '512MiB', maxInstances: 1 },
   async () => {
+    try {
+      await syncStep(fdApiKey.value());
+    } catch (err) {
+      console.error('[scheduledFetch] sync failed', err);
+    }
+
     const today = new Date().toISOString().slice(0, 10);
     const now   = Date.now();
     const ref   = db().collection('matchdays').doc(today);
@@ -53,7 +78,8 @@ export const scheduledMatchFetch = onSchedule(
     }
 
     console.log('[scheduledFetch] fetching ' + today);
-    const newDoc = await fetchMatchday(today, afApiKey.value());
+    const stored = snap.exists ? snap.data() as MatchdayDoc : null;
+    const newDoc = await fetchToday(today, fdApiKey.value(), await withExtras(stored, today));
 
     let docToWrite: MatchdayDoc = newDoc;
     if (newDoc.hadErrors && newDoc.competitions.length === 0 && snap.exists) {

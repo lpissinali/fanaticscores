@@ -8,6 +8,8 @@ import type { Metadata } from 'next';
 import { notFound, permanentRedirect } from 'next/navigation';
 import Link from 'next/link';
 import { fetchTeamDetail } from '@/lib/serverApi/teamDetails';
+import { getFdTeam } from '@/lib/serverApi/fdData';
+import { currentTeamId } from '@/lib/teamIdMap';
 import { isCrawler } from '@/lib/serverApi/crawler';
 import { matchPath, teamPath, extractIdFromSlug, safeDecode } from '@/lib/slugs';
 import type { TeamDetailData, TeamInfo, TeamPlayer, TeamMatch } from '@/lib/serverApi/teamDetails';
@@ -250,6 +252,14 @@ export default async function TeamPage({ params }: Props) {
   const { teamId: segment } = await params;
   const teamId = extractIdFromSlug(segment);
   if (!teamId) notFound();
+
+  // Archived team page with a current equivalent: send visitors there.
+  const newId = currentTeamId(teamId);
+  if (newId !== teamId) {
+    const current = await getFdTeam(newId);
+    if (current) permanentRedirect(teamPath(newId, current.info.name));
+  }
+
   const data = await fetchTeamDetail(teamId, { crawl: await isCrawler() });
   if (!data) notFound();
   const d = data as TeamDetailData;

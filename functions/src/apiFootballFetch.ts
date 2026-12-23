@@ -118,6 +118,8 @@ export interface MatchdayDoc {
   indexNowPinged?:    string[];
   /** Match ids whose AI recap was generated (see matchRecap.ts). */
   recapGenerated?:    string[];
+  /** When the optional api-football extras were last fetched. */
+  extrasAt?:          number;
 }
 
 export interface CompetitionData {

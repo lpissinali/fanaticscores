@@ -8,11 +8,6 @@
     ],
     "rewrites": [
       {
-        "source": "/api/fd/**",
-        "function": "fdProxy",
-        "region": "us-central1"
-      },
-      {
         "source": "/api/fetchMatchday",
         "function": "fetchMatchdayHttp",
         "region": "us-central1"

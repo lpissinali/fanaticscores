@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useAllFollowed } from '../../lib/useFollowing';
 import { fetchTeamFixtures, type TeamMatch } from '../../lib/api/teamDetails';
 import { useSEO } from '../../lib/useSEO';
+import { currentTeamId } from '@/lib/teamIdMap';
 import { isOutdatedFixture } from '@/lib/freshness';
 import Sidebar from '../../components/layout/Sidebar/Sidebar';
 import Footer from '../../components/layout/Footer/Footer';
@@ -133,7 +134,7 @@ function useFollowingFixtures() {
     }
 
     setLoading(true);
-    const followedIdSet = new Set(teamIds);
+    const followedIdSet = new Set(teamIds.map(currentTeamId));
 
     Promise.all(teamIds.map(id => fetchTeamFixtures(id))).then(results => {
       const seenUpcoming = new Map<string, FixtureRow>();

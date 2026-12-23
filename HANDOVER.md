@@ -10,9 +10,21 @@
 
 ## ⚠️ Deploy state
 
+### 2026-12-23 (b) — Switched to football-data.org — ⏳ PENDING both targets
+
+**Deploy WEB first, then FUNCTIONS** (new matchday docs contain `fd` ids the old site can't open).
+- **WEB (git push)**: `lib/serverApi/fdData.ts` feeds competition, team, match, OG, studio, search,
+  Following and sitemap; `fd` ids in URLs; old team pages redirect (`lib/teamIdMap.ts`);
+  api-football switched off, archive only; past days leave out matches without a result.
+- **FUNCTIONS**: `fd.ts` sync, `fetchMatchdayHttp` uses stored data only, `fdProxy` removed
+  (**answer yes to delete**). First load takes ~10 min, then dates since 2026-08-21 are backfilled.
+- Tested with real samples against a mock database; `next build` not run in the sandbox.
+- Not covered by the free plan: other competitions, goalscorers, cards, match stats.
+- `/api/af/*` now only returns archived data.
+
 ### 2026-12-23 — API account suspended; quota leaks closed — ✅ both deployed 2026-12-23 (verified)
 
-- **WEB ⏳ PENDING (git push)**: `mapDoc(doc, date)` falls back to the page date when a saved LIVE
+- **✅ WEB deployed**: `mapDoc(doc, date)` falls back to the page date when a saved LIVE
   match has no `kickoffIso`, so past days no longer show a false LIVE badge.
 
 api-football account is **suspended** (all sports, reason unknown; user to contact support).

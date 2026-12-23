@@ -16,6 +16,30 @@ api-football quota goes.
 
 ---
 
+## 0. Current data source: football-data.org (since 2026-12-23), read this first
+
+api-football suspended the account, so **football-data.org (free plan) is the live source**
+for CL, PL, PD, SA, BL1, FL1, DED, PPL, ELC and BSA. Everything below §0 describes
+api-football, which now only serves **archived** data from `afCache`/`compAgg`
+(`API_FOOTBALL_ENABLED = false` in `config.ts`: `fetchAF()` never goes upstream).
+
+- **Only the scheduler calls the API** (`functions/src/fd.ts`), max 5 calls/run against a limit
+  of 10/minute. Pages and public endpoints read Firestore only, so traffic can't affect usage.
+- Today: 1 call every 5 min around live matches, 30 min otherwise. Each competition
+  (matches, table, scorers): hourly. Squads: daily. Failed calls retry after 10 min.
+- Collections: `fdMatches/{code}` (season), `fdComps/{code}`, `fdTeams/{code}`, `fdMeta/sync`.
+  `matchdays/{date}` is built from `fdMatches`; past two and next seven days are rebuilt hourly.
+  Dates from 2026-08-21 were backfilled once (`fdMeta/sync.backfilled`; delete it to repeat).
+- Web reads go through `fdData.ts` (5-min memory cache per instance).
+- **Ids:** football-data.org ids carry an `fd` prefix (`/en/team/arsenal-fd57`); plain numbers are
+  archived api-football pages. `lib/teamIdMap.ts` redirects old team pages to current ones.
+- Free plan has no goalscorers, cards, lineups or match stats. `fullTime` includes shootout
+  goals, which `toStoredMatch` subtracts.
+- **Optional extras:** `API_FOOTBALL_EXTRAS` in `scheduledFetch.ts` adds other competitions'
+  daily scores from api-football (max 24 calls/day) if that account is ever reactivated.
+
+---
+
 ## 1. The quota model (why all of this exists)
 
 > ### ⚠️ SURVIVAL MODE (2026-10) — read this first
@@ -236,6 +260,9 @@ Once the shared cache is warm, upstream calls per situation settle to:
 ---
 
 ## 9. Changelog of quota optimizations
+
+- **2026-12-23 (b)**: switched to football-data.org (§0). `fetchMatchdayHttp` now builds dates from
+  stored data and calls no API; `onDemandBudget.ts`, `afProxy` and `fdProxy` were removed.
 
 - **2026-12-23 — account suspended; unmetered paths closed.** The api-football account was
   found suspended (`errors.access`), with no matchday data since 2026-10-25. Two functions

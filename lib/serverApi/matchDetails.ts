@@ -6,6 +6,7 @@
 
 import { fetchAF, hasBodyErrors, currentSeason, COMP_CODE_TO_LEAGUE_ID, LEAGUE_ID_TO_CODE, CUP_CODES, AF_LIVE_TTL_SECONDS, AF_STABLE_TTL_SECONDS, AF_SLOW_TTL_SECONDS, AF_HOT_TTL_SECONDS, AF_TEAM_FIXTURES_TTL_SECONDS } from './config';
 import { isRateLimited } from './rateLimit';
+import { getFdMatch, getFdRelated, isFdId } from './fdData';
 import { getMatchdayDoc } from './matchdayDoc';
 import { isOutdatedFixture, isOldTableStamp } from '../freshness';
 
@@ -403,6 +404,8 @@ export async function fetchRelatedFixtures(
   excludeMatchId: string,
   limit = 4,
 ): Promise<RelatedFixture[]> {
+  const current = await getFdRelated(compCode, excludeMatchId, limit);
+  if (current) return current;
   const leagueId = COMP_CODE_TO_LEAGUE_ID[compCode];
   if (!leagueId) return [];
   try {
@@ -429,6 +432,7 @@ export async function fetchMatchDetail(matchId: string, opts?: { lite?: boolean 
   // Behavioral rate limit: deny enumeration scrapers before spending any
   // api-football quota. Over-limit looks identical to "match not found" (→ 404).
   if (await isRateLimited()) return null;
+  if (isFdId(matchId)) return getFdMatch(matchId);
   // NOTE: no daily-budget gate here. When the shared quota trips, fetchAF now
   // serves the last cached copy (stale-while-exhausted) instead of failing, so
   // already-crawled result pages stay up (200) rather than 404ing Googlebot.

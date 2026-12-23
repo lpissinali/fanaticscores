@@ -21,6 +21,7 @@ import {
   fetchAF, hasBodyErrors, currentSeason,
   COMP_CODE_TO_LEAGUE_ID, AF_STABLE_TTL_SECONDS, AF_LIVE_TTL_SECONDS,
 } from './config';
+import { getFdCompetition, getFdMatch, getFdTeam, isFdId } from './fdData';
 import { isRateLimited } from './rateLimit';
 import { isDailyBudgetExhausted } from './dailyBudget';
 
@@ -58,6 +59,13 @@ function ogStatus(short: string): MatchOG['status'] {
 
 export async function fetchMatchOG(matchId: string): Promise<MatchOG | null> {
   if (await isRateLimited()) return null;
+  if (isFdId(matchId)) {
+    const d = await getFdMatch(matchId);
+    if (!d) return null;
+    const status = d.status === 'LIVE' || d.status === 'HT' ? d.status : ['FT', 'AET', 'PEN'].includes(d.status) ? 'FT' : 'OTHER';
+    const side = (t: typeof d.home) => ({ name: t.name, crest: t.crest ?? '', score: t.score });
+    return { competition: d.competition, status, minute: Number(d.minute) || null, home: side(d.home), away: side(d.away), venue: d.venue };
+  }
   if (await isDailyBudgetExhausted()) return null;
   try {
     const path = `/fixtures?id=${matchId}`;
@@ -108,6 +116,10 @@ interface AFTeamLite {
 
 export async function fetchTeamOG(teamId: string): Promise<TeamOG | null> {
   if (await isRateLimited()) return null;
+  if (isFdId(teamId)) {
+    const t = (await getFdTeam(teamId))?.info;
+    return t ? { name: t.name, crest: t.crest, founded: t.founded, venue: t.venue } : null;
+  }
   if (await isDailyBudgetExhausted()) return null;
   try {
     // Team identity only — the OG card doesn't need the squad or fixtures the
@@ -153,6 +165,14 @@ export async function fetchCompetitionOG(code: string): Promise<CompetitionOG | 
   const leagueId = COMP_CODE_TO_LEAGUE_ID[code];
   if (!leagueId) return null;
   if (await isRateLimited()) return null;
+  const current = await getFdCompetition(code);
+  if (current) {
+    return {
+      name: current.info.name, emblem: current.info.emblem, area: current.info.area.name,
+      season: current.info.season ? { start: current.info.season.startDate, end: current.info.season.endDate } : null,
+      topTeams: (current.standingGroups[0]?.rows ?? []).slice(0, 3),
+    };
+  }
   if (await isDailyBudgetExhausted()) return null;
   try {
     // League identity is static mid-season — 7-day window, same as the page.

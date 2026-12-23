@@ -65,20 +65,13 @@ function localKickoff(iso?: string, legacy?: string): string | undefined {
   return legacy;
 }
 
-/** Saved before full time and never updated: must not show as live/upcoming. */
+/** Saved before full time and never updated. Such matches are left out. */
 function lacksResult(m: MatchData, date: string): boolean {
   // Docs only store kickoffIso for scheduled matches; otherwise use the end of the doc's day.
-  return ['LIVE', 'HT', 'SCHEDULED'].includes(m.status)
+  // Today's scores can arrive late, so only past days are filtered.
+  return date < new Date().toISOString().slice(0, 10)
+    && ['LIVE', 'HT', 'SCHEDULED'].includes(m.status)
     && isOutdatedFixture(m.status, m.kickoffIso ?? `${date}T23:59:59Z`);
-}
-
-/** Such a match keeps its teams but loses the partial score, minute and time. */
-function withoutPartialResult(m: MatchData, date: string): MatchData {
-  if (!lacksResult(m, date)) return m;
-  return {
-    ...m, status: 'SCHEDULED', minute: null, kickoff: undefined, kickoffIso: m.kickoffIso,
-    home: { ...m.home, score: null }, away: { ...m.away, score: null },
-  };
 }
 
 export function mapDoc(doc: MatchdayDoc, date: string): TodayData {
@@ -89,18 +82,18 @@ export function mapDoc(doc: MatchdayDoc, date: string): TodayData {
     short:   c.short,
     flag:    c.flag,
     stage:   c.stage,
-    matches: c.matches.map(m => withoutPartialResult(m, date)).map(m => ({
+    matches: c.matches.filter(m => !lacksResult(m, date)).map(m => ({
       id:      m.id,
       status:  m.status as MatchStatus,
       minute:  m.minute ?? undefined,
-      kickoff: lacksResult(m, date) ? undefined : localKickoff(m.kickoffIso, m.kickoff),
+      kickoff: localKickoff(m.kickoffIso, m.kickoff),
       kickoffIso: m.kickoffIso,
       home:    { ...m.home },
       away:    { ...m.away },
       winner:  m.winner ?? null,
       penalty: m.penalty,
     } as Match)),
-  }));
+  })).filter(c => c.matches.length > 0);
 
   let featured: FeaturedMatch | null = null;
   if (doc.featured && !lacksResult(doc.featured, date)) {

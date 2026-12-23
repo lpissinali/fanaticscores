@@ -57,12 +57,14 @@ export function safeDecode(segment: string): string {
 }
 
 /**
- * Extracts the numeric id from a slugged (or bare) segment:
+ * Extracts the id from a slugged (or bare) segment. Ids from football-data.org
+ * carry an "fd" prefix; plain numbers are archived api-football ids:
+ *   "arsenal-fd57"                          → "fd57"
  *   "arsenal-vs-chelsea-2026-07-01-1435553" → "1435553"
  *   "1435553"                               → "1435553"
  * Returns null when the segment doesn't end in digits (garbage URLs → 404).
  */
 export function extractIdFromSlug(segment: string): string | null {
-  const m = safeDecode(segment).match(/(\d+)$/);
+  const m = safeDecode(segment).match(/(?:^|-)((?:fd)?\d+)$/);
   return m ? m[1] : null;
 }

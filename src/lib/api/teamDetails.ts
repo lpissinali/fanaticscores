@@ -299,6 +299,17 @@ async function fetchFixtures(
     return hit;
   }
 
+  // Current data. Older followed teams (plain numeric ids) resolve server-side.
+  try {
+    const res = await fetch(`/api/team-fixtures/${teamId}`);
+    if (res.ok) {
+      const result = await res.json() as { recent: TeamMatch[]; upcoming: TeamMatch[]; teamId: string };
+      cacheSet(key, result, TTL_MATCH);
+      seedMatchCache(result.recent, result.upcoming);
+      return result;
+    }
+  } catch { /* fall back to the archive below */ }
+
   try {
     const [lastRes, nextRes] = await Promise.all([
       fetchWithRetry(`${BASE}/fixtures?team=${teamId}&last=6`),

@@ -1,15 +1,13 @@
 # FanaticScores — project map for agents
 
 Next.js (App Router) live-football-scores site on **Firebase App Hosting** (Cloud Run).
-Data comes from **api-football** (`v3.football.api-sports.io`) behind a Firestore-backed
-cache, plus a per-minute Cloud Function scheduler.
+Live data comes from **football-data.org** (free plan, 10 competitions); older pages use archived
+**api-football** data. Both are served from Firestore.
 
-> ⚠️ **SURVIVAL MODE (2026-10).** The paid api-football plan expired — we are on the
-> **free tier: 100 requests/day, total** (PitaCopa is dormant, so all 100 are ours).
-> The site is therefore a **results/archive site, not a live-scores site**: scores lag up
-> to ~30 min, and nearly everything is served from the Firestore cache. Firebase is also
-> trimmed to near-zero (`minInstances: 0`). Most of the server code exists to keep usage
-> under the quota.
+> ⚠️ **Since 2026-12-23** the api-football account is suspended and switched off
+> (`API_FOOTBALL_ENABLED = false`). Only the scheduler calls football-data.org; pages and public
+> endpoints never call an API. Ids starting with `fd` are football-data.org, plain numbers are
+> api-football. Scores are delayed, and Firebase is trimmed (`minInstances: 0`).
 > **Before changing anything in `lib/serverApi/` or `functions/`, read
 > [`lib/serverApi/README.md`](lib/serverApi/README.md)** — it documents the quota model,
 > every cache layer, the TTL tiers, and how often each endpoint hits upstream in every
@@ -19,10 +17,12 @@ cache, plus a per-minute Cloud Function scheduler.
 
 | Area | Path | Notes |
 |---|---|---|
-| api-football fetch + cache + budget + TTLs | `lib/serverApi/config.ts` | `fetchAF()` — the one chokepoint all upstream calls pass through |
+| api-football archive (fetch + cache + budget + TTLs) | `lib/serverApi/config.ts` | `fetchAF()` — the one chokepoint all upstream calls pass through |
 | Shared Firestore response cache | `lib/serverApi/sharedCache.ts` | collection `afCache` |
 | Daily quota breaker | `lib/serverApi/dailyBudget.ts` | `DAILY_LIMIT = 30` (free tier); counter `afDaily/{date}` |
-| On-demand date fetch guard | `functions/src/onDemandBudget.ts` | 20 calls/day, yesterday to tomorrow only; counter `afDaily/{date}.onDemand` |
+| **football-data.org sync** (the only live API caller) | `functions/src/fd.ts` | writes `fdMatches`, `fdComps`, `fdTeams`, `matchdays` |
+| football-data.org page data | `lib/serverApi/fdData.ts` | Firestore reads only; stored shapes mirror `fd.ts` |
+| Old to current team ids | `lib/teamIdMap.ts` | redirects archived team pages |
 | Outdated-data rules | `lib/freshness.ts` | hides stale tables/fixtures instead of showing them as current |
 | Per-IP rate limit | `lib/serverApi/rateLimit.ts` | `LIMIT = 1000`/IP/hour; collection `rateLimits` |
 | Match / team / competition data | `lib/serverApi/matchDetails.ts`, `teamDetails.ts`, `competitionDetails.ts` | page data fetchers |

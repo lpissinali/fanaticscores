@@ -211,10 +211,18 @@ function isQuotaErrorBody(errors: unknown): boolean {
  * the cached copy, or a plan error if there is none.
  * PAID PLAN: set FREE_PLAN to false.
  */
-const FREE_PLAN = true;
+const FREE_PLAN: boolean = true;
 const FREE_PLAN_MAX_SEASON = 2024;
 
+/**
+ * api-football is switched off: the account is suspended, and current data now
+ * comes from football-data.org (see fdData.ts). fetchAF() still serves the
+ * archive from the shared cache. Set to true only with an active account.
+ */
+const API_FOOTBALL_ENABLED: boolean = false;
+
 function isRefusedByFreePlan(path: string): boolean {
+  if (!API_FOOTBALL_ENABLED) return true;
   if (!FREE_PLAN) return false;
   const q = new URLSearchParams(path.split('?')[1] ?? '');
   return q.has('next') || q.has('last') || Number(q.get('season') ?? 0) > FREE_PLAN_MAX_SEASON;

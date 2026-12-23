@@ -7,6 +7,7 @@
 import { fetchAF, hasBodyErrors, currentSeason, COMP_CODE_TO_LEAGUE_ID, CUP_CODES, AF_LIVE_TTL_SECONDS, AF_HOT_TTL_SECONDS, AF_SCORERS_TTL_SECONDS, AF_STABLE_TTL_SECONDS } from './config';
 import { isRateLimited } from './rateLimit';
 import { readCompAgg, writeCompAgg } from './compAgg';
+import { getFdCompetition } from './fdData';
 import { isOutdatedFixture, isOldTableStamp } from '../freshness';
 
 // ── Public types (mirrors src/lib/api/competitionDetails.ts) ─────────────────
@@ -46,13 +47,13 @@ export interface CompScorer {
 }
 
 export interface CompFixture {
-  id: number; utcDate: string; status: string; round: string | null;
+  id: number | string; utcDate: string; status: string; round: string | null;
   /** Winning side for a decided knockout tie (esp. on penalties). */
   winner: 'home' | 'away' | null;
   /** Penalty-shootout score — present only when status is 'PEN'. */
   penalty?: { home: number | null; away: number | null };
-  homeTeam: { id: number; name: string; crest: string; score: number | null };
-  awayTeam: { id: number; name: string; crest: string; score: number | null };
+  homeTeam: { id: number | string; name: string; crest: string; score: number | null };
+  awayTeam: { id: number | string; name: string; crest: string; score: number | null };
 }
 
 export interface CompetitionDetailData {
@@ -588,6 +589,8 @@ export async function fetchCompetitionDetail(code: string, opts?: { crawl?: bool
   if (!leagueId) return null;
 
   if (await isRateLimited()) return null;
+  const current = await getFdCompetition(code);
+  if (current) return current;
   // No daily-budget gate: fetchAF serves stale cache when the quota trips, so
   // competition pages stay up (200) for crawlers instead of 404ing.
 

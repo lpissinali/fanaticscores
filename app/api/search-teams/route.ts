@@ -15,6 +15,7 @@
  */
 import { NextRequest, NextResponse } from 'next/server';
 import { fetchAF, hasBodyErrors } from '@/lib/serverApi/config';
+import { listFdTeams } from '@/lib/serverApi/fdData';
 import { isRateLimited } from '@/lib/serverApi/rateLimit';
 import { isDailyBudgetExhausted } from '@/lib/serverApi/dailyBudget';
 
@@ -31,10 +32,17 @@ export async function GET(req: NextRequest) {
   const q = req.nextUrl.searchParams.get('q')?.trim().toLowerCase() ?? '';
   if (q.length < 3 || q.length > 40) return NextResponse.json([]);
 
+  if (await isRateLimited()) return NextResponse.json([]);
+
+  const plain = (s: string) => s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const current = (await listFdTeams())
+    .filter(t => plain(`${t.name} ${t.short} ${t.tla}`).includes(plain(q)))
+    .slice(0, 10)
+    .map(t => ({ id: t.id, name: t.name, crest: t.crest, country: '', compCode: '', compName: '' }));
+  if (current.length > 0) return NextResponse.json(current);
+
   const key = process.env.AF_API_KEY ?? '';
   if (!key) return NextResponse.json([]);
-
-  if (await isRateLimited()) return NextResponse.json([]);
   if (await isDailyBudgetExhausted()) return NextResponse.json([]);
 
   try {

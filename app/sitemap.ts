@@ -1,5 +1,6 @@
 import type { MetadataRoute } from 'next';
 import { matchPath, teamPath } from '@/lib/slugs';
+import { currentTeamId } from '@/lib/teamIdMap';
 
 const BASE = 'https://www.fanaticscores.com';
 
@@ -119,7 +120,12 @@ async function fetchTeamIds(): Promise<{ id: string; name: string }[]> {
     }
   }
 
-  return Array.from(teams, ([id, name]) => ({ id, name }));
+  // Teams with a current page are listed there; their old URL redirects.
+  const { listFdTeams } = await import('@/lib/serverApi/fdData');
+  const current = await listFdTeams();
+  const archived = Array.from(teams, ([id, name]) => ({ id, name }))
+    .filter(t => current.length === 0 || currentTeamId(t.id) === t.id);
+  return [...current.map(t => ({ id: t.id, name: t.name })), ...archived];
 }
 
 // ── Sitemap ───────────────────────────────────────────────────────────────────
